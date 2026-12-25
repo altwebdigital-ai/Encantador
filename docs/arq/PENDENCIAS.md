@@ -54,3 +54,17 @@ Facts about the REAL modules that differ from, or add to, the specs. Screen buil
 - UI.AHTab: the engine does not enforce the 0.5 s between the quote appearing and Buy: the screen ignores a Buy click earlier than 0.5 s after `quote.at`. Read the expiry as `quote["until"]` (Lua keyword). Extra `row.reason` values: `conferir`, `nao_visto`, `sem_leilao`. `hidden` may hold more keys than the three of the spec: show the ones the screen knows and sum the rest as "outros".
 - A list item's `max` only lowers "compre até". Unconfirmed purchases count against the session budget.
 - To verify in game: link suffix equals the AH key's `itemSuffix`; `SearchForItemKeys` with level and suffix 0; `PlaceBid` without extra confirmation; gold dropping before `AUCTION_HOUSE_SHOW_ERROR`; taint from `SearchBar:StartSearch`; Auctionator's full-scan flag (not found in the installed version).
+
+### Outgoing messages (real `Svc/Msg.lua`, `Svc/Answers.lua`, `Svc/Ads.lua`, `Svc/Relay.lua`)
+- `Msg.Send` opts: `text` (replaces the template), `reply`; `Msg.Say` opts: `key`. `Msg.Preview(key, text, vars)`, `Msg.Length(text, vars)`, `Msg.NotFoundName`; `Msg.Keys()` rows have `default`. Char key `ads.list` (frozen list when `ads.auto` is off).
+- `Answers.ImportText(replace)` and the other destructive functions do not ask: the screen calls `NS.Confirm` / `Kit.Ask` first. Refusal reasons returned by Msg/Ads are shown through `NS.T`.
+- Same text to the same target is refused for 3 s (manual) / 5 s (automatic).
+- Owed: Orders and Trade pass `mats` to Msg as text; passing the material list lets Msg wait for item names (integration task).
+- To verify in game: LayerCake line format (the layer filter may do nothing); whispers sent from timers; GUID as 12th chat argument; `GetChannelInfoFromIdentifier`; Services zone 42; macro limits.
+
+### Rule that replaces `40-atendimento.md` section 8 steps 8 and 10 (as implemented and tested in `tests/t_chatreal.lua`)
+- Step 8: a trigger-word hit is only recorded in `verdict.triggers`; `hasEnchant` / `hasRequest` come from `Match.Read` alone (player-added triggers count as both there, factory ones do not).
+- Step 10: normal strictness needs a request AND an enchant word or recognised recipe; `strict = "amplo"` accepts an enchant word alone; `words.genLearned` on: a bare enchant (name, "+7 stam chest", enchant link) with no other conversation passes.
+
+### Guard
+- Rule 15 comparison runs when `guard.betterAH` is on, or the piece is unbound and `guard.boe` is not "sempre". A bound piece is never treated as bought.
