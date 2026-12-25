@@ -456,7 +456,57 @@ for _, f in ipairs(T.frames) do if rawget(f, "_flat") then solid = solid + 1 ok(
 ok(solid > 20, "moldura e botoes viraram cor chapada")
 noArt = false
 
+-------------------------------------------------------------------------------
+-- temas do jogador (Kit.AddTheme): cor torta nao quebra, par ilegivel e corrigido
+-------------------------------------------------------------------------------
+eq(Kit.AddTheme("livro", {}), false, "tema de fabrica nao muda") eq(Kit.AddTheme("", {}), false, "sem nome") eq(Kit.AddTheme(nil, {}), false, "nome nil") eq(Kit.AddTheme("x", "lixo"), false, "palette torta")
+local INK = { "text", "dim", "gold", "accent", "green", "red", "amber", "grey", "blue" }
+local function has(list, k) for _, v in ipairs(list) do if v == k then return true end end return false end
+Kit.SetTheme("livro")
+local good, fixed = Kit.AddTheme("igual", {})
+eq(good, true, "palette vazia vale") eq(#fixed, 0, "copia do tema em uso: nada a corrigir")
+local function reads(name)
+    Kit.SetTheme(name)
+    for _, back in ipairs({ "bg", "card" }) do
+        for _, k in ipairs(INK) do ok(contrast(C[k], C[back]) >= 4.5, name .. ": " .. k .. " sobre " .. back) end
+        for q = 0, 6 do ok(contrast(hex(Kit.QualityHex(q)), C[back]) >= 4.5, name .. ": qualidade " .. q .. " sobre " .. back) end
+        for code in Kit.Money(123456):gmatch("|c%x%x%x%x%x%x%x%x") do ok(contrast(hex(code), C[back]) >= 4.5, name .. ": moeda sobre " .. back) end
+    end
+    for _, k in ipairs({ "btnText", "btnGold" }) do ok(contrast(C[k], C.primary) >= 4.5, name .. ": " .. k .. " no vinho") end
+end
+local mine = { text = { 0.8, 0.75, 0.6 }, primary = { 1, 0.9, 0.2 }, red = "lixo", blue = { 0 / 0, 0, 0 }, dim = { 5, -3, 0 } }
+good, fixed = Kit.AddTheme("claro", mine)
+ok(good and has(fixed, "text") and has(fixed, "primary") and has(fixed, "dim"), "diz o que corrigiu") ok(not has(fixed, "red") and not has(fixed, "blue"), "cor torta vira a da base")
+eq(mine.text[1], 0.8, "a escolha do jogador fica como ele fez") eq(mine.base, "livro", "e a base fica anotada")
+reads("claro")
+-- qualquer fundo, ate cinza do meio e cartao do lado oposto
+for i, bg in ipairs({ { 0, 0, 0 }, { 1, 1, 1 }, { 0.46, 0.46, 0.46 }, { 0.5, 0.5, 0.5 }, { 0.1, 0.12, 0.3 }, { 0.9, 0.2, 0.1 }, { 0.2, 0.7, 0.2 } }) do
+    Kit.AddTheme("fundo" .. i, { bg = bg, card = { 1 - bg[1], 1 - bg[2], 1 - bg[3] }, base = i % 2 == 0 and "noite" or "livro" })
+    reads("fundo" .. i)
+end
+eq(Kit.AddTheme("fundo1", { bg = { 0, 0, 0.1 } }), true, "registrar de novo troca")
+local n0 = #Kit.Themes() Kit.AddTheme("fundo1", {}) eq(#Kit.Themes(), n0, "sem repetir na lista")
+signal = nil Kit.SetTheme("fundo2") Kit.AddTheme("fundo2", { text = { 1, 0, 0 } }) eq(signal, "fundo2", "tema em uso repinta na hora") near(fs._color[1], C.text[1], 0.001, "e o texto acompanha")
+eq(Kit.SetTheme("livro"), true, "volta") near(contrast(C.text, C.bg), contrast({ 0.13, 0.07, 0.03 }, { 0.89, 0.80, 0.63 }), 0.001, "livro intacto")
+
+-- o kit repassa opts.resizable (a peca mora no KitExtra)
+local passed
+Kit.Resizable = function(...) passed = { ... } end
+local rw = Kit.Window("Estica", "x", 500, 400, { resizable = { 300, 200, 900, 800 } })
+eq(passed[1], rw, "janela") eq(passed[2], "EncantadorEstica", "chave") eq(passed[6], 800, "limites") Kit.Resizable = nil
+
 T.noErrors("nenhum erro no caminho todo")
+
+-- escolha salva de um tema que so sera registrado depois: nao se perde
+do
+    local T3 = dofile(base .. "tests/mock.lua")
+    EncantadorDB = { ui = { theme = "custom" } }
+    local NS3 = T3.load(base, { "Core.lua", "UI/Kit.lua" })
+    eq(NS3.Kit.Theme(), "livro", "mostra o padrao enquanto espera") eq(NS3.DB().ui.theme, "custom", "sem apagar a escolha")
+    NS3.Kit.AddTheme("custom", { base = "noite" }) eq(NS3.Kit.Theme(), "custom", "registrou, vale")
+    EncantadorDB = nil
+    T3.noErrors("tema registrado depois")
+end
 
 -- cliente sem o evento de clique global: a folha invisivel fecha o popup
 do

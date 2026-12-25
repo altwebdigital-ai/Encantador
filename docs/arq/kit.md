@@ -32,6 +32,7 @@ Sobre peca escura (placa, caixa de escrever): `btnText btnGold btnDanger inputTe
 | `Kit.SetTheme(chave)` | `"livro"` ou `"noite"`; repinta tudo, salva e emite `TEMA` |
 | `Kit.Theme()` / `Kit.Themes()` | atual / `{ { value=, label= }, ... }` (serve no Dropdown) |
 | `Kit.SetScale(v)` / `Kit.SetFontScale(v)` | 0.6 a 1.6 / 0.7 a 1.6; salva e emite `OPCAO` |
+| `Kit.AddTheme(chave, palette)` | tema do jogador ou extra; ver o fim deste documento |
 | `Kit.OnPaint(obj, fn)` | pintura propria: roda agora e a cada tema |
 
 Opcoes salvas em `NS.DB().ui`: `theme, scale, fontScale, clickSound, pos`. Quem mudar direto no banco
@@ -42,7 +43,8 @@ emite `NS.Emit("OPCAO", "ui", chave)` e o Kit aplica.
 `Kit.Window(name, title, w, h, opts)`: nasce escondida, arrasta pelo titulo, posicao salva por nome.
 Ctrl + roda no titulo = tamanho; Shift + roda = letra.
 - `opts`: `escClose`, `strata` ("MEDIUM"), `icon` (textura do medalhao), `medal = false` (janela pequena, ate
-  uns 400 px), `noFooter`, `x`, `y` (posicao inicial a partir do centro).
+  uns 400 px), `noFooter`, `x`, `y` (posicao inicial a partir do centro), `resizable = { minW, minH, maxW, maxH,
+  onSize }` (chama `Kit.Resizable`).
 - Campos: `body`, `footer` (texto), `title`, `close`, `bodyWidth`, `bodyHeight` (medidas iniciais).
 - Metodos: `SetTitle(t)`, `OnShowRefresh(fn)` (ao abrir, e se tema/idioma/letra mudar com ela aberta),
   `Refresh()`, `Open()`, `Close()`, `Toggle()`, `ResetPosition()`, `AddHeaderButton(icon, tip, onClick)`.
@@ -298,3 +300,175 @@ for _, problema in ipairs(Kit.CheckLayout(win)) do print(problema) end
 `Art/`: `Frame` (moldura recortada em pecas), `Page`, `PageDark`, `Buttons`, `Icons`, `BtnRound`. Geradas por
 `Art/make_art.py` a partir da arte do Mercador; o Kit nao precisa do Mercador instalado. Arquivo que faltar
 vira cor chapada. Arquivo novo so aparece reiniciando o jogo.
+
+## Temas do jogador: `Kit.AddTheme(key, palette)`
+
+Devolve `true, corrigidas` (lista de chaves mudadas pra dar leitura) ou `false` (nome vazio, tema de fabrica,
+palette que nao e tabela). `palette[chave] = { r, g, b }` para qualquer chave de `Kit.PALETTE`; o que faltar ou
+vier torto sai de `palette.base` (`"livro"`/`"noite"`; sem base, o tema em uso, e ela fica anotada na propria
+tabela). `palette.label` = nome na lista.
+- Letra contra `bg` e `card` abaixo de 4.5:1 e escurecida (ou clareada) so o necessario; `card` do lado oposto
+  do `bg` e trazido pra perto; `primary` escurece ate a letra clara ler. A tabela do jogador fica como ele fez.
+- Registrar de novo troca; sendo o tema em uso, repinta na hora e emite `TEMA`.
+- `primary` pinta as pecas lisas (grupo, escolha aberta); a placa vinho dos botoes e imagem e nao muda.
+- O tema `"custom"` existe sempre: o KitExtra registra com `NS.DB().ui.customTheme` ao entrar (vazio = copia do
+  tema em uso). No editor: gravar a cor na tabela e chamar `AddTheme` de novo.
+
+```lua
+local own = NS.DB().ui.customTheme
+own.text = { 0.8, 0.7, 0.5 }
+local certo, corrigidas = Kit.AddTheme("custom", own)
+if certo and #corrigidas > 0 then win.footer:SetText("Ajustei para dar leitura: " .. table.concat(corrigidas, ", ")) end
+```
+
+# KitExtra (UI/KitExtra.lua)
+
+Mesma tabela `NS.Kit`, carrega logo depois do Kit. Opcoes que declara: `ui.sizes`, `ui.customTheme`, `ui.minimized`.
+
+## Perguntar, menu, copiar
+
+`Kit.Ask(button, question, seconds, onYes)`: confirma no proprio botao. Chamar **dentro do clique**. O 1o clique
+troca o texto e devolve `false`; outro, entre 0,5 s e `seconds` (3), roda `onYes` e devolve `true`. Pergunta
+diferente no mesmo botao recomeca: em linha de lista, ponha o nome do item na pergunta (as linhas sao recicladas).
+Botao so de icone pergunta por aviso. O que nao tem volta pede `NS.Confirm`.
+
+```lua
+local limpar = Kit.Button(win.body, "Limpar", nil, 24)
+limpar:SetPoint("BOTTOMRIGHT", -200, 0)
+limpar:SetOnClick(function(self) Kit.Ask(self, "Limpar mesmo?", 3, function() list:SetItems({}) end) end)
+```
+
+`Kit.Menu(owner, rows)`: `rows` = lista ou funcao; linha `{ label=, onClick=, disabled=, title=, checked=, tip= }`;
+`false` no meio e pulado (`cond and { ... }`). Menu do jogo quando existe; senao, ou com controle, o do Kit
+(chamar de novo no mesmo dono fecha). Devolve `false` se nao ha linha.
+
+```lua
+ler:HookScript("OnMouseDown", function(self, botao)
+    if botao == "RightButton" then
+        Kit.Menu(self, { { label = "Ana Maria", title = true }, { label = "Convidar", onClick = function() end },
+            { label = "Favorita", checked = true, onClick = function() end } })
+    end
+end)
+```
+
+`Kit.CopyBox(title, text)`: janela com o texto marcado; so leitura; devolve a janela (uma so, reaproveitada).
+
+```lua
+Kit.CopyBox("Lista de compras", "4x Pó de Ilusão"):Close()
+```
+
+## Campos
+
+`Kit.KeyBox(parent, bindingName)`: 190x24. Clicar e apertar a tecla (ou botao do meio/lateral do mouse); Esc
+cancela; o x tira. Tecla ocupada pergunta antes. Fora de combate so. `:GetKey()`, `:SetKey("CTRL-F")` (`""` limpa),
+`:Refresh()`. Grava no conjunto de teclas atual: "so este personagem" e da tela (`SaveBindings(2)` antes).
+
+```lua
+local teclas = Kit.Window("Teclas", "Teclas", 460, 420, { resizable = { 420, 300, 700, 600 } })
+local linhas = Kit.Stack(teclas.body, 10)
+linhas:Add(Kit.KeyBox(teclas.body, "ENCANTADOR_DESENCANTAR"))
+```
+
+`Kit.Chips(parent, w, opts)`: etiquetas que quebram de linha. `opts.items` = funcao (ou lista) de
+`{ { key=, label=, tip=, bad= } }`; `onRemove(key)` poe o x; `onAdd(texto)` poe a caixa no fim (devolver `false`
+deixa o texto la, pra corrigir); `placeholder`; `onHeight(h)`: dentro de um Stack, chame `stack:Layout()`.
+Depois de tirar ou por, ela relê `items` sozinha. `:Refresh()`, `.input`.
+
+```lua
+local palavras = { "lf", "wtb" }
+linhas:Add(Kit.Chips(teclas.body, 380, {
+    items = function()
+        local out = {}
+        for i, p in ipairs(palavras) do out[i] = { key = i, label = p } end
+        return out
+    end,
+    onRemove = function(i) table.remove(palavras, i) end,
+    onAdd = function(texto) palavras[#palavras + 1] = texto end,
+    onHeight = function() linhas:Layout() end,
+}))
+```
+
+`Kit.Suggest(editBox, search, onPick)`: `search(texto)` -> `{ { value=, label= } }` (mostra 8), so quando o jogador
+digita. Enter pega a primeira, Esc fecha, clique vale. Poe o `label` na caixa e chama `onPick(value, label)` (que
+pode limpar com `SetValue(nil)`). Devolve `{ IsOpen, Close, Update }`. Uma por caixa.
+
+```lua
+local busca = linhas:Add(Kit.EditBox(teclas.body, 220, 24, { placeholder = "Encantamento" }))
+Kit.Suggest(busca, function(texto) return { { value = 20034, label = "Crusader" } } end, function(id) busca:SetValue(nil) end)
+```
+
+`Kit.Swatch(parent, get, set, label)`: quadrado (abre o seletor do jogo; cancelar volta) + R, G, B de 0 a 255.
+`get()` -> `{ r, g, b }` de 0 a 1; `set({ r, g, b })`. `:Refresh()`, `:SetEnabled(bool)`. Reserve uns 330 px por
+causa da letra a 160% (`SetWidth` muda).
+
+```lua
+linhas:Add(Kit.Swatch(teclas.body, function() return Kit.C.text end, function(cor) own.text = cor end, "Letra"))
+```
+
+## Janela
+
+`Kit.Splitter(parent, get, set, onMove)`: barra de 8 px entre colunas; a tela a ancora. `get()` -> `valor, minimo,
+maximo` (lidos ao comecar); `onMove(v)` enquanto arrasta; `set(v)` ao soltar. Quem esta a direita da barra e
+crescer pra esquerda inverte a conta no proprio `get/onMove`.
+
+```lua
+local largura = 230
+local barra = Kit.Splitter(win.body, function() return largura, 210, 420 end, function(v) largura = v end, function(v) end)
+barra:SetPoint("TOPRIGHT", sec, "TOPLEFT", -2, 0)
+barra:SetPoint("BOTTOMRIGHT", sec, "BOTTOMLEFT", -2, 0)
+```
+
+`Kit.Resizable(win, key, minW, minH, maxW, maxH, onSize)`: alca no canto; salva `ui.sizes[key]`; `onSize(w, h)` no
+maximo a cada 0,05 s. Tamanho salvo torto ou maior que a tela e contido. Nao funciona minimizada, com `ui.locked`
+nem em combate (janela protegida).
+`Kit.Minimize(win, on)`: so a faixa do titulo, canto de cima a esquerda parado; `win.minimized`. Some tudo que
+estiver em `win.body`; os botoes de `AddHeaderButton` ficam. Salva `ui.minimized` so para a janela `"Main"` (ela
+chama `Kit.Minimize(win, NS.DB().ui.minimized)` ao abrir). Devolve `false` se o combate impediu.
+
+```lua
+Kit.Resizable(win, "main", 780, 420, 1600, 1000, function(w, h) list:Refresh() end)
+Kit.Minimize(win, true)
+Kit.Minimize(win, false)
+```
+
+`Kit.ProxyEscape(name, isActive, onEscape)`: Esc em janela com botao seguro (que nunca usa `escClose`).
+`isActive()` = o Esc deve agir agora? `onEscape()` fecha ou minimiza. **Chamar `:Sync()`** do que ela devolve quando
+a janela abre, fecha, minimiza ou a opcao muda. O Kit ja cuida de: combate, controle, Alt+Z, janelas pequenas
+primeiro, e um Esc por janela quando ha duas. Em teste, `T.flush()` depois de cada Esc.
+
+```lua
+local esc = Kit.ProxyEscape("EncantadorEsc", function() return win:IsShown() and not win.minimized end, function() win:Close() end)
+win:HookScript("OnShow", function() esc:Sync() end)
+win:HookScript("OnHide", function() esc:Sync() end)
+esc:Sync()
+```
+
+`Kit.ResetAll()`: lugar, tamanho, escala e minimizado de todas as janelas do Kit; a protegida espera o combate
+acabar. Larguras de coluna e outras dobras sao da tela dona delas.
+
+```lua
+Kit.ResetAll()
+```
+
+## Atualizar e agrupar
+
+`Kit.Queue(screen)`: junta pedidos, uma atualizacao a cada 0,1 s e so visivel. `screen` = modulo com `Refresh()` e
+`frame` (escondido, atualiza quando aparecer) ou `IsShown()`; um quadro com `:Refresh()`; ou uma funcao.
+
+```lua
+local Tela = { frame = win.body, Refresh = function() list:Refresh() end }
+NS.Listen("BOLSAS", function() Kit.Queue(Tela) end)
+```
+
+`Kit.Groups(items, groups)`: lista plana pra `Kit.List`. Grupo: `{ key=, label=, test = fn(item), folded=, always= }`;
+sem `test` entra o item com `item.group == key`; o primeiro que aceita fica. Linha de titulo: `{ header=, key=,
+count=, folded= }`. Trate `item.header` em `draw`, `onClick` e `onEnter`. Nao use `sortKey` nessa lista: ordene antes.
+
+```lua
+local todos = { { name = "Ana", ativo = true }, { name = "Caio" } }
+list:SetSort(nil)
+list:SetItems(Kit.Groups(todos, {
+    { label = "CLIENTES", test = function(c) return c.ativo end },
+    { label = "PEDIDOS", test = function(c) return not c.ativo end },
+}))
+```

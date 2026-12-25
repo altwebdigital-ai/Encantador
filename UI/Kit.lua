@@ -247,7 +247,14 @@ local function PageBackground(f, l, t, r, b)
     Kit.OnPaint(f, function()
         for i = 1, 9 do
             local c, w = cols[(i - 1) % 3 + 1], rows[floor((i - 1) / 3) + 1]
-            if UseArt(p[i], C.page, "bg") then Crop(p[i], c[1], w[1], c[2], w[2], 512, 512) end
+            local tint = C.pageTint
+            p[i]:SetAlpha(C.page and 1 or 0)
+            if C.page and UseArt(p[i], C.page, "bg") then
+                Crop(p[i], c[1], w[1], c[2], w[2], 512, 512)
+                p[i]:SetVertexColor(tint and tint[1] or 1, tint and tint[2] or 1, tint and tint[3] or 1)
+            else
+                p[i]:SetVertexColor(1, 1, 1)
+            end
         end
     end)
 end
@@ -262,16 +269,21 @@ local ON_PAPER = { ["9d9d9d"] = "55504a", ["ffffff"] = "2a1a0c", ["1eff00"] = "1
     ["a335ee"] = "661b9c", ["ff8000"] = "8a4200", ["e6cc80"] = "694c10", ["00ccff"] = "005a72" }
 local ON_DARK = { ["0070dd"] = "5aa9ff", ["a335ee"] = "c88cff", ["9d9d9d"] = "a9a9a9" }
 
+local COIN = {
+    paper = { g = "7d4f00", s = "4c4c55", c = "7a3410" },
+    dark = { g = "ffd24a", s = "c9ced6", c = "e59a62" },
+}
+
 local function QualityHex(q)
     local hex = QUALITY[tonumber(q) or 1] or QUALITY[1]
-    return (C.paper and ON_PAPER or ON_DARK)[hex] or hex
+    return (C.itemHex or (C.paper and ON_PAPER or ON_DARK))[hex] or hex
 end
 function Kit.QualityHex(q) return "|cff" .. QualityHex(q) end
 
 local function Readable(s)
     if not s:find("|c", 1, true) then return s end
     s = s:gsub("|cnIQ(%d+):", function(q) return "|cff" .. QualityHex(q) end)
-    local map = C.paper and ON_PAPER or ON_DARK
+    local map = C.itemHex or (C.paper and ON_PAPER or ON_DARK)
     return (s:gsub("|c%x%x(%x%x%x%x%x%x)", function(hex)
         local to = map[hex:lower()]
         return to and ("|cff" .. to) or nil
@@ -502,14 +514,16 @@ function Kit.Themes()
 end
 function Kit.Theme() return themeKey end
 
+local function UseTheme(key)
+    LoadPalette(key)
+    Repaint()
+    RefreshOpen()
+end
+
 function Kit.SetTheme(key)
     if not THEMES[key] then return false end
     UI().theme = key
-    if key ~= themeKey then
-        LoadPalette(key)
-        Repaint()
-        RefreshOpen()
-    end
+    if key ~= themeKey then UseTheme(key) end
     NS.Emit("TEMA", key)
     return true
 end
@@ -520,8 +534,13 @@ local function UIScale() return Clamp(tonumber(UI().scale) or 1, 0.6, 1.6) end
 -- Aplica o que estiver em ui.* (chamado ao carregar e no sinal OPCAO).
 local function ApplyUI()
     local ui = UI()
-    if not THEMES[ui.theme] then ui.theme = "livro" end
-    if ui.theme ~= themeKey then Kit.SetTheme(ui.theme) end
+    -- tema que ainda nao existe (quem o registra carrega depois): mostra o
+    -- padrao sem apagar a escolha salva
+    local want = THEMES[ui.theme] and ui.theme or "livro"
+    if want ~= themeKey then
+        UseTheme(want)
+        NS.Emit("TEMA", want)
+    end
     local s = UIScale()
     if s ~= appliedScale then
         appliedScale = s
@@ -543,6 +562,124 @@ end
 function Kit.SetFontScale(v)
     UI().fontScale = Clamp(floor((tonumber(v) or 1) * 100 + 0.5) / 100, 0.7, 1.6)
     NS.Emit("OPCAO", "ui", "fontScale")
+end
+
+-- Tema do jogador e temas extras ------------------------------------------
+local PALETTE = { "bg", "card", "edge", "gold", "text", "dim", "accent", "line", "primary", "green", "red", "amber",
+    "grey", "blue", "band" }
+Kit.PALETTE = PALETTE
+local INK = { "text", "dim", "gold", "accent", "green", "red", "amber", "grey", "blue" }
+local BLACK, WHITE = { 0, 0, 0 }, { 1, 1, 1 }
+local READS = 4.52                              -- 4.5 com folga pro arredondamento
+
+local function Contrast(a, b)
+    local function Lum(c)
+        local sum = 0
+        for i, k in ipairs({ 0.2126, 0.7152, 0.0722 }) do
+            local v = c[i]
+            sum = sum + k * (v <= 0.03928 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4)
+        end
+        return sum
+    end
+    local x, y = Lum(a), Lum(b)
+    return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+end
+
+-- Anda de c ate o alvo, de 2 em 2%, so o quanto precisa pra passar em ok(cor).
+local function Nudge(c, target, ok)
+    if ok(c) then return c, false end
+    for i = 1, 50 do
+        local t, n = i / 50, {}
+        for k = 1, 3 do n[k] = c[k] + (target[k] - c[k]) * t end
+        if ok(n) then return n, true end
+    end
+    return { target[1], target[2], target[3] }, true
+end
+
+local function CleanColor(c)
+    if type(c) ~= "table" then return nil end
+    local out = { c[1] or c.r, c[2] or c.g, c[3] or c.b }
+    for i = 1, 3 do
+        local v = out[i]
+        if type(v) ~= "number" or v ~= v then return nil end
+        out[i] = Clamp(v, 0, 1)
+    end
+    return out
+end
+
+local function HexColor(h)
+    return { tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255 }
+end
+
+-- Kit.AddTheme(key, palette) -> true, { chaves corrigidas }  |  false
+-- palette: qualquer chave de Kit.PALETTE = { r, g, b }; o que faltar (ou vier
+-- torto) sai de palette.base ("livro"/"noite"; sem base, o tema em uso, e ela
+-- fica anotada na propria palette). Par letra/fundo abaixo de 4.5:1 e
+-- corrigido so no tema: a palette do jogador fica como ele escolheu.
+-- Registrar de novo troca; se for o tema em uso, repinta na hora.
+function Kit.AddTheme(key, palette)
+    if type(key) ~= "string" or key == "" or type(palette) ~= "table" then return false end
+    local old = THEMES[key]
+    if old and not old.custom then return false end          -- livro e noite nao mudam
+    local base = palette.base
+    if not (type(base) == "string" and THEMES[base] and not THEMES[base].custom) then
+        base = old and old.base or (THEMES[themeKey].custom and THEMES[themeKey].base) or themeKey
+    end
+    local t = { custom = true, base = base, label = type(palette.label) == "string" and palette.label
+        or (key == "custom" and "Cores próprias") or key }
+    local own = false
+    for _, k in ipairs(PALETTE) do
+        local c = CleanColor(palette[k])
+        own = own or c ~= nil
+        c = c or THEMES[base][k]
+        t[k] = { c[1], c[2], c[3] }
+    end
+    if own then palette.base = base end
+
+    -- fundo claro pede letra escura, e o contrario; o cartao fica do mesmo lado
+    local fixed = {}
+    local ink = Contrast(BLACK, t.bg) >= Contrast(WHITE, t.bg) and BLACK or WHITE
+    t.paper = ink == BLACK
+    local moved
+    t.card, moved = Nudge(t.card, t.bg, function(c) return Contrast(ink, c) >= READS end)
+    if moved then fixed[#fixed + 1] = "card" end
+    local function Reads(c) return Contrast(c, t.bg) >= READS and Contrast(c, t.card) >= READS end
+    for _, k in ipairs(INK) do
+        t[k], moved = Nudge(t[k], ink, Reads)
+        if moved then fixed[#fixed + 1] = k end
+    end
+    -- primary e fundo de letra clara
+    t.primary, moved = Nudge(t.primary, BLACK, function(c)
+        return Contrast(FIXED.btnText, c) >= READS and Contrast(FIXED.btnGold, c) >= READS
+    end)
+    if moved then fixed[#fixed + 1] = "primary" end
+
+    -- cores de item e de moeda seguem o mesmo cuidado
+    local function FixHex(h)
+        local c = Nudge(HexColor(h), ink, Reads)
+        return string.format("%02x%02x%02x", floor(c[1] * 255 + 0.5), floor(c[2] * 255 + 0.5), floor(c[3] * 255 + 0.5))
+    end
+    local map = t.paper and ON_PAPER or ON_DARK
+    t.itemHex, t.coin = {}, {}
+    for _, h in pairs(QUALITY) do t.itemHex[h] = FixHex(map[h] or h) end
+    for unit, h in pairs(t.paper and COIN.paper or COIN.dark) do t.coin[unit] = FixHex(h) end
+
+    -- a textura do pergaminho so sabe escurecer: fundo mais claro que ela fica liso
+    local sheet = THEMES.livro.bg
+    if t.bg[1] <= sheet[1] and t.bg[2] <= sheet[2] and t.bg[3] <= sheet[3] then
+        t.page = "Page"
+        t.pageTint = { t.bg[1] / sheet[1], t.bg[2] / sheet[2], t.bg[3] / sheet[3] }
+    end
+
+    if not old then THEME_ORDER[#THEME_ORDER + 1] = key end
+    THEMES[key] = t
+    if themeKey == key then
+        UseTheme(key)
+        NS.Emit("TEMA", key)
+    elseif NS.loaded and UI().theme == key then
+        ApplyUI()                               -- a escolha salva esperava por este registro
+    end
+    return true, fixed
 end
 
 NS.OnLoad(ApplyUI)
@@ -1976,7 +2113,8 @@ local function WoodFrame(win, medal, icon)
 end
 
 -- opts: escClose, strata, icon (textura do medalhao), medal = false (janela
--- pequena, sem medalhao), noFooter, level.
+-- pequena, sem medalhao), noFooter, x, y,
+-- resizable = { minW, minH, maxW, maxH, onSize } (Kit.Resizable, do KitExtra).
 function Kit.Window(name, title, w, h, opts)
     opts = opts or {}
     if type(name) == "string" and not name:find("^Encantador") then name = "Encantador" .. name end
@@ -2146,6 +2284,10 @@ function Kit.Window(name, title, w, h, opts)
     if opts.escClose and name and UISpecialFrames then table.insert(UISpecialFrames, name) end
     windows[#windows + 1] = win
     win:ApplyScale()
+    local rs = opts.resizable
+    if type(rs) == "table" and Kit.Resizable then
+        Kit.Resizable(win, win.key, rs[1], rs[2], rs[3], rs[4], rs[5])
+    end
     return win
 end
 
@@ -2506,13 +2648,9 @@ end
 -------------------------------------------------------------------------------
 -- Dinheiro com cor
 -------------------------------------------------------------------------------
-local COIN = {
-    paper = { g = "7d4f00", s = "4c4c55", c = "7a3410" },
-    dark = { g = "ffd24a", s = "c9ced6", c = "e59a62" },
-}
 function Kit.Money(copper)
     if copper == nil then return "?" end
-    local k = C.paper and COIN.paper or COIN.dark
+    local k = C.coin or (C.paper and COIN.paper or COIN.dark)
     return (NS.Money(copper):gsub("([gsc])", function(u) return "|cff" .. k[u] .. u .. "|r" end))
 end
 function Kit.Signed(copper)
@@ -2637,6 +2775,7 @@ end, "confere texto cortado nas janelas abertas")
 NS.Locale.Add({
     ["Livro (pergaminho)"] = "Book (parchment)",
     ["Noite (página escura)"] = "Night (dark page)",
+    ["Cores próprias"] = "My own colours",
     ["Nada por aqui."] = "Nothing here.",
     ["Nada para escolher."] = "Nothing to choose.",
     ["Escolher..."] = "Choose...",
