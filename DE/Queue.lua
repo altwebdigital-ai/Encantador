@@ -161,6 +161,9 @@ end
 -------------------------------------------------------------------------------
 -- Quanto custou, se foi comprada pra desencantar.
 local function Cost(entry)
+    -- o que vem da AH nunca chega vinculado: peca vinculada e a que o jogador ja
+    -- usou (uma copia vestida na hora da compra, por exemplo), nao a comprada
+    if entry.bound then return nil end
     local bought = NS.Scan and NS.Scan.Bought
     if type(bought) ~= "function" then return nil end
     local ok, cost = pcall(bought, entry)

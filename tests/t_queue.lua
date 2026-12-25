@@ -197,9 +197,10 @@ local item = Q.List()[2]
 eq(item.confirm, false, "sem confirmacao") eq(item.expected.net, 12017, "valor") eq(item.verdict.best, "de", "melhor uso") eq(item.uncertain, false, "certeza") eq(item.bought, nil, "nao comprado") eq(item.info.bound, true, "copia com bound")
 eq(NS.ItemInfo(T.items[green].link).bound, nil, "a tabela do Core continua limpa")
 local net, unpriced = Q.Value() ok(net > 12017, "soma") eq(unpriced, 0, "tudo com preco")
-bought[gBlue] = 500 NS.Emit("COMPRAS_DE") T.advance(0.5)
+bought[gBlue] = 500 NS.Emit("COMPRAS_DE") T.advance(0.5) eq(select(2, Q.Count()).bought, 0, "vinculada nunca e a comprada")
+T.bags[0][2].isBound = false settle()
 eq(Q.List()[1].entry.guid, gBlue, "comprado primeiro") local n, by = Q.Count() eq(n, 3, "3") eq(by.bought, 1, "1 comprado") eq(Q.Current().entry.guid, gCheap, "a proposta nao pula")
-bought = {}
+bought = {} T.bags[0][2].isBound = true settle()
 NS.DB().fila.order = "bolsa" NS.Emit("OPCAO", "fila", "order") T.advance(0.5) eq(Q.List()[1].entry.guid, gGreen, "ordem da bolsa") eq(Q.List()[3].entry.guid, gCheap, "bolsa 3")
 NS.DB().fila.order = "valor" NS.Emit("OPCAO", "fila", "order") T.advance(0.5) eq(Q.List()[1].entry.guid, gBlue, "maior valor") eq(Q.List()[3].entry.guid, gCheap, "menor valor")
 NS.DB().guard.q4 = true NS.Emit("OPCAO", "guard", "q4") eq(Q.List()[4].entry.guid, gEpic, "o que confirma vai por ultimo, em qualquer ordem") eq(Q.List()[4].confirm, true, "confirm")
@@ -226,7 +227,7 @@ Guard.Check = function() return "sei la" end settle() eq(#Q.List(), 0, "veredito
 -------------------------------------------------------------------------------
 for _, acts in ipairs({ "up", "down" }) do
     clean() G.acts = acts
-    local a, b = put(0, 1, green), put(0, 2, green2) settle()
+    local a, b = put(0, 1, green, { bound = false }), put(0, 2, green2) settle()
     bought[a] = 3000 NS.Emit("COMPRAS_DE") T.advance(1)
     T.printed = {} local sounds = T.sounds
     local first = Q.Current().entry.guid eq(first, a, "proposta")
@@ -282,7 +283,7 @@ eq(click(), false, "erro armando") unarmed("erro armando") eq(#G.casts, 0, "nada
 -------------------------------------------------------------------------------
 -- Duas pecas iguais, so uma comprada
 -------------------------------------------------------------------------------
-clean() NS.DB().guard.q2 = false local mine, theirs = put(0, 1, green), put(0, 2, green) bought[theirs] = 700 settle()
+clean() NS.DB().guard.q2 = false local mine, theirs = put(0, 1, green), put(0, 2, green, { bound = false }) bought[theirs] = 700 settle()
 eq(#Q.List(), 1, "so a comprada entra") eq(Q.Current().entry.guid, theirs, "a comprada")
 T.bags[0][1], T.bags[0][2] = T.bags[0][2], T.bags[0][1]
 click() eq(G.casts[1].guid, theirs, "trocaram de lugar: ainda a comprada") finish() eq(where(mine) ~= nil, true, "a minha ficou") eq(#G.casts, 1, "uma so")
@@ -456,7 +457,7 @@ clean() put(0, 1, green) settle() click() eq(Q.Skip() or Q.Never() or Q.KeepPiec
 clean() put(0, 3, green) settle() Q.CAST_MODE = "macro" btn._scripts.PreClick(btn, "LeftButton", false) eq(btn:GetAttribute("type"), "macro", "plano B") eq(btn:GetAttribute("macrotext"), "/cast Disenchant\n/use 0 3", "macro") btn._scripts.PostClick(btn, "LeftButton", false) unarmed("plano B") Q.CAST_MODE = "spell" T.advance(2)
 btn._scripts.PreClick(btn, "LeftButton", false) eq(btn:GetAttribute("unit"), "none", "unit") eq(btn:GetAttribute("useOnKeyDown"), false, "age ao soltar") btn._scripts.PostClick(btn, "LeftButton", false) unarmed("depois do clique") T.advance(2)
 -- Scan antigo: Bought() devolve uma lista, nao um custo
-clean() NS.DB().guard.q2 = false put(0, 1, green) local keepBought = NS.Scan.Bought NS.Scan.Bought = function() return {} end settle() eq(#Q.List(), 0, "resposta que nao e custo = nao comprada") NS.Scan.Bought = function() error("x") end settle() eq(#Q.List(), 0, "Scan com erro = nao comprada") NS.Scan.Bought = keepBought
+clean() NS.DB().guard.q2 = false put(0, 1, green, { bound = false }) local keepBought = NS.Scan.Bought NS.Scan.Bought = function() return {} end settle() eq(#Q.List(), 0, "resposta que nao e custo = nao comprada") NS.Scan.Bought = function() error("x") end settle() eq(#Q.List(), 0, "Scan com erro = nao comprada") NS.Scan.Bought = keepBought
 
 -------------------------------------------------------------------------------
 -- Desencante feito a mao: so aprende

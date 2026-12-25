@@ -334,7 +334,10 @@ local function Preferences(entry, info, bought, verdict)
     end
     local boe = Opt().boe
     if not entry.bound and boe == "nunca" then return "boe" end                                     -- 14
-    if On("betterAH") and (verdict.best == "ah" or verdict.best == "vendor") then                   -- 15
+    -- 15: "vale" pede que desencantar seja o melhor uso do nao vinculado, mesmo
+    -- com a opcao geral (betterAH) desligada
+    local compare = On("betterAH") or (not entry.bound and boe ~= "sempre")
+    if compare and (verdict.best == "ah" or verdict.best == "vendor") then
         local better
         if verdict.de then
             better = verdict[verdict.best] > verdict.de * (1 + Range("margin", 0, 200) / 100)

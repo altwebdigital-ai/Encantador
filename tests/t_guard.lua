@@ -192,7 +192,16 @@ x = select(2, check(e, i)) eq(check(e, i), "fora vale_mais_na_ah", "15: AH") eq(
 eq(check(e, i, 100), "ok nil", "15: comprada passa")
 market[i.id] = 15100 T.advance(6) eq(check(e, i), "ok nil", "15: dentro da margem")
 g.margin = 0 eq(check(e, i), "fora vale_mais_na_ah", "15: margem zero") g.margin = 20
-market[i.id] = 40000 T.advance(6) g.betterAH = false eq(check(e, i), "ok nil", "15: desligada") g.betterAH = true
+market[i.id] = 40000 T.advance(6) 
+-- quem compara: betterAH ligado, ou nao vinculada com boe "vale"
+for _, c in ipairs({ { true, "vale", "fora vale_mais_na_ah" }, { true, "sempre", "fora vale_mais_na_ah" }, { false, "vale", "fora vale_mais_na_ah" }, { false, "sempre", "ok nil" } }) do
+    g.betterAH, g.boe = c[1], c[2]
+    eq(check(e, i), c[3], "15: betterAH " .. tostring(c[1]) .. ", boe " .. c[2]) eq(check(e, i, 100), "ok nil", "15: comprada nunca compara")
+end
+g.betterAH, g.boe = false, "vale"
+is({ vendor = 20000 }, { bound = false }, nil, "fora vale_mais_no_vendedor", "15: nao vinculada, vendedor paga mais") is({ vendor = 20000 }, nil, nil, "ok nil", "15: vinculada so com betterAH")
+Guard.Allow(e.guid) eq(check(e, i), "ok nil", "15: liberada a mao nao compara") Guard.Allow(e.guid, false)
+g.betterAH = true
 local bound = NS.Copy(e) bound.bound = true eq(check(bound, i), "ok nil", "15: vinculada nao vende na AH") eq(i.bound, nil, "a tabela do Core nao muda")
 x = is({ vendor = 20000 }, nil, nil, "fora vale_mais_no_vendedor", "15: vendedor") eq(x.vendor, 20000, "15: valor do vendedor")
 -- sem preco de material
