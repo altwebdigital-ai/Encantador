@@ -438,7 +438,7 @@ function Learn.Stats()
     return out
 end
 
-local QUALITY_NAME = { [2] = "Verde", [3] = "Azul", [4] = "Épico" }
+local QUALITY_NAME = { [2] = "Incomum", [3] = "Raro", [4] = "Épico" }
 local GROUP_NAME = { a = "armadura", w = "arma" }
 
 local function Label(quality, group, row, above)
@@ -486,8 +486,8 @@ function Learn.Purge()
 end
 
 NS.Locale.Add({
-    ["Verde"] = "Uncommon",
-    ["Azul"] = "Rare",
+    ["Incomum"] = "Uncommon",
+    ["Raro"] = "Rare",
     ["Épico"] = "Epic",
     ["armadura"] = "armor",
     ["arma"] = "weapon",

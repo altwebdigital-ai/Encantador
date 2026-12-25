@@ -19,7 +19,7 @@ NS.UI.Main = Main
 
 NS.Defaults("ui", {
     opacity = 1, awayOn = false, away = 0.5, locked = false, esc = "fecha",
-    tips = true, hints = true, hideCombat = true,
+    hideCombat = true,
     page = "pedidos", colLeft = 230, colMid = 330, slotsFolded = false,
     sub = {}, closed = {}, saved = {}, scaleAuto = false,
 })

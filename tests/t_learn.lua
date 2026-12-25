@@ -132,15 +132,15 @@ eq(s.disenchants, 23, "total") eq(s.items, 4, "itens") eq(s.rows, 1, "faixas") e
 
 local cmp = L.Compare()
 eq(#cmp, 2, "uma linha por material") eq(cmp[1].matID, 10940, "po") eq(cmp[1].n, 23, "n") near(cmp[1].table, 0.80, 1e-9, "tabela") near(cmp[1].real, 16 / 23, 1e-9, "medido")
-eq(cmp[1].key, "2:a:5", "chave") eq(cmp[1].label, "Verde, armadura, nível 5 a 15", "rotulo") eq(cmp[1].order, nil, "sem campo interno")
+eq(cmp[1].key, "2:a:5", "chave") eq(cmp[1].label, "Incomum, armadura, nível 5 a 15", "rotulo") eq(cmp[1].order, nil, "sem campo interno")
 NS.DB().ui.lang = "en" eq(L.Compare()[1].label, "Uncommon, armor, level 5 to 15", "rotulo em ingles") NS.DB().ui.lang = "pt"
 for _ = 1, 9 do L.Record({ quality = 3, classID = 2, ilvl = 58 }, { [14344] = 1 }) end
 eq(#L.Compare(), 2, "9 desencantes: ainda nao entra")
 L.Record({ quality = 3, classID = 2, ilvl = 58 }, { [16204] = 1 })
 cmp = L.Compare()
-eq(#cmp, 5, "10: entra, com o Nexus nunca visto e o po inesperado") eq(cmp[3].matID, 16204, "po fora da tabela") eq(cmp[3].table, 0, "tabela 0") eq(cmp[5].real, 0, "Nexus nunca visto") eq(cmp[4].label, "Azul, nível 56 a 65", "azul sem grupo")
+eq(#cmp, 5, "10: entra, com o Nexus nunca visto e o po inesperado") eq(cmp[3].matID, 16204, "po fora da tabela") eq(cmp[3].table, 0, "tabela 0") eq(cmp[5].real, 0, "Nexus nunca visto") eq(cmp[4].label, "Raro, nível 56 a 65", "azul sem grupo")
 for _ = 1, 10 do L.Record({ quality = 2, classID = 2, ilvl = 80 }, { [16203] = 2 }) end
-eq(L.Compare()[3].label, "Verde, arma, nível 66+", "acima da tabela")
+eq(L.Compare()[3].label, "Incomum, arma, nível 66+", "acima da tabela")
 
 -------------------------------------------------------------------------------
 -- Importar

@@ -9,6 +9,9 @@
 ## SavedVariablesPerCharacter: EncantadorCharDB
 ## OptionalDeps: Mercador, Auctionator, Enchanting4Ever, ProEnchanters, DisenchanterPlus
 ## IconTexture: Interface\Icons\Trade_Engraving
+## AddonCompartmentFunc: Encantador_CompartmentClick
+## AddonCompartmentFuncOnEnter: Encantador_CompartmentEnter
+## AddonCompartmentFuncOnLeave: Encantador_CompartmentLeave
 
 Core.lua
 Data\Mats.lua

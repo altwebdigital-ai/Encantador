@@ -176,7 +176,7 @@ NS.Confirm("Tem certeza?", function() yes = yes + 1 end, function() no = no + 1 
 T.answer(true)
 NS.Confirm("Tem certeza?", function() yes = yes + 1 end, function() no = no + 1 end)
 T.answer(false)
-eq(yes, 1, "Sim") eq(no, 1, "Nao")
+eq(yes, 1, "Sim") eq(no, 1, "Nao") T.flush(0)
 
 -- duas perguntas ao mesmo tempo: uma por vez, cada resposta roda o codigo certo
 local got = {}
@@ -202,5 +202,17 @@ eq(#got, 3, "uma vez so")
 eq(NS.IsSecret(T.SECRET), true, "secreto")
 eq(NS.Plain(T.SECRET), nil, "Plain esconde o secreto")
 eq(NS.Plain(5), 5, "Plain passa o normal")
+
+-- pergunta feita dentro do "Sim" de outra: nao pode ser respondida pelo OnHide da primeira
+do
+    local got = {}
+    NS.Confirm("primeira?", function() NS.Confirm("segunda?", function() got[#got + 1] = "sim2" end, function() got[#got + 1] = "nao2" end) end)
+    T.answer(true)
+    eq(#got, 0, "a segunda ainda espera resposta")
+    T.flush(1)
+    ok(T.popups[#T.popups].text:find("segunda", 1, true), "a segunda apareceu")
+    T.answer(true) T.flush(1)
+    eq(got[1], "sim2", "a segunda recebeu o Sim") eq(#got, 1, "uma resposta so")
+end
 
 T.done("core")

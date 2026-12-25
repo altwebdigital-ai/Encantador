@@ -915,7 +915,7 @@ NS.Locale.Add({
     ["Gravar"] = "Save", ["Entra na conta de hoje"] = "Counts for today", ["Cancelar"] = "Cancel", ["Todos os tipos"] = "Every kind", ["Tipo"] = "Kind",
     ["Nova receita ou despesa"] = "New income or expense", ["Anota à mão ouro que entrou ou saiu fora da troca"] = "Notes by hand gold that came in or went out outside a trade",
     ["Apagar tudo"] = "Delete everything", ["Zera o caixa e a sessão. Pergunta antes."] = "Clears the ledger and the session. Asks first.",
-    ["Apagar todos os pagamentos, de todos os personagens? Não tem volta."] = "Erase every payment, of every character? This cannot be undone.",
+    ["Apagar todos os pagamentos, de todos os personagens? Não tem volta."] = "Delete every payment, of every character? This cannot be undone.",
     ["Quando"] = "When", ["Cliente"] = "Customer", ["Valor"] = "Amount", ["Líquido"] = "Net",
     ["O que ficou para você. Com material seu na conta, dá para descontar o custo dele."] = "What you kept. When your own materials were used, their cost can be subtracted.",
     ["Clique: voltar ao valor pago"] = "Click: back to the amount paid", ["Nenhum material seu neste pagamento"] = "None of your materials in this payment",

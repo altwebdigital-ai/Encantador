@@ -107,6 +107,7 @@ StaticPopupDialogs = {}
 function StaticPopup_Show(which, text) T.popups[#T.popups + 1] = { which = which, text = text } return mock() end
 -- responde a ultima caixa de confirmacao: T.answer(true) = Sim
 function T.answer(yes)
+    if #T.popups == 0 then T.flush(0) end      -- a proxima caixa abre no quadro seguinte
     local p = T.popups[#T.popups]
     if not p then error("nenhuma caixa de confirmacao aberta", 2) end
     T.popups[#T.popups] = nil
@@ -116,6 +117,7 @@ function T.answer(yes)
 end
 -- a caixa some sem resposta (outra caixa tomou o lugar, tela de carga)
 function T.dismiss()
+    if #T.popups == 0 then T.flush(0) end      -- a proxima caixa abre no quadro seguinte
     local p = T.popups[#T.popups]
     if not p then error("nenhuma caixa de confirmacao aberta", 2) end
     T.popups[#T.popups] = nil

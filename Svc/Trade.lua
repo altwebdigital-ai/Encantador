@@ -1095,7 +1095,7 @@ NS.Locale.Add({
     ["encantamento atual"] = "current enchant",
     ["aceite a troca dos materiais primeiro"] = "complete the trade of the materials first",
     ["materiais ainda não lidos"] = "materials not read yet",
-    ["sem para quem mandar"] = "nobody to send it to",
+    ["sem para quem mandar"] = "nobody to send to",
     ["já está tudo aqui"] = "everything is here already",
     ["Avisei %s do que falta."] = "Told %s what is missing.",
     ["não deu para mandar a mensagem"] = "could not send the message",

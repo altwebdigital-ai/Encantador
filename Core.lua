@@ -517,10 +517,10 @@ end
 -- Uma pergunta por vez: a segunda espera a primeira ser respondida (a caixa
 -- do jogo e uma so; trocar os retornos dela no meio faria o "Nao" de uma
 -- rodar o codigo da outra).
-local confirmQueue, confirmNow = {}, nil
+local confirmQueue, confirmNow, confirmBusy = {}, nil, false
 
 local function ConfirmNext()
-    if confirmNow then return end
+    if confirmNow or confirmBusy then return end
     local q = table.remove(confirmQueue, 1)
     if not q then return end
     confirmNow = q
@@ -536,10 +536,16 @@ local function ConfirmAnswer(yes)
     local q = confirmNow
     if not q then return end
     confirmNow = nil
-    local fn = yes and q.onYes or q.onNo
+    -- a proxima so no quadro seguinte: o jogo esconde a caixa depois do clique, e
+    -- uma pergunta feita dentro da resposta seria respondida "Nao" por esse OnHide
+    confirmBusy = true
+    local fn
+    if yes then fn = q.onYes else fn = q.onNo end
     if fn then NS.Safe(fn) end
-    -- a proxima so no quadro seguinte: o jogo esconde a caixa depois do clique
-    if #confirmQueue > 0 then NS.After(0, ConfirmNext) end
+    NS.After(0, function()
+        confirmBusy = false
+        ConfirmNext()
+    end)
 end
 
 function NS.Confirm(text, onYes, onNo)

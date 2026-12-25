@@ -1,25 +1,37 @@
 # Encantador - Changelog
 
-## 0.1.0 (em construção, NÃO TESTADO NO JOGO)
+## 0.1.0 (NÃO TESTADO NO JOGO)
 
 Primeira versão. Um add-on só para encantar e desencantar, no lugar de
 Enchanting4Ever, ProEnchanters e DisenchanterPlus (reescrito do zero a partir
 do comportamento deles; nenhum código ou texto copiado).
 
-Pronto e testado fora do jogo:
-- Núcleo: eventos, relógios, dados salvos com conserto automático, idioma
-  PT/EN, captura de erros (`/enc erros`).
-- Materiais de encantamento e tabela de desencantar (fonte: WoW Classic; o
-  Forever usa o nível do item). O add-on aprende com os seus desencantes e
-  corrige a tabela aos poucos.
-- Preços com fonte e idade: manual > sua leitura da AH > Mercador >
-  Auctionator > leitura antiga; preço de vendedor como teto.
-- Conta do desencante: valor esperado, valor líquido (taxa de 5% da AH) e
-  melhor uso do item (desencantar, AH ou vendedor).
-- Motor da aba "Desencantar" da casa de leilões: procura armas e armaduras
-  baratas que rendem mais em material do que custam; compra só com dois
-  cliques seus (conferir, depois comprar), sempre o mesmo leilão pelo mesmo
-  preço.
+### Desencantar
+- Aba "Desencantar" embaixo da janela da casa de leilões, ao lado das outras:
+  procura armas e armaduras baratas que rendem mais em material do que custam.
+  Compra só com dois cliques seus (conferir, depois comprar), sempre o mesmo
+  leilão pelo mesmo preço, com limite de gasto por sessão.
+- Fila das bolsas com botão seguro: a peça é conferida de novo a cada clique.
+  Proteções para peça vestida, de conjunto, vinculada, cara na AH ou marcada
+  por você; "Pular", "Nunca" e "Guardar peça".
+- Tooltip: no que o item vira, valor esperado e melhor uso (desencantar, AH ou
+  vendedor), com a fonte e a idade do preço.
+- O add-on aprende com os seus desencantes e corrige a tabela aos poucos.
 
-Em construção: fila de desencantar com botão seguro, receitas e materiais,
-atendimento (pedidos no chat, ordens, troca, pagamentos), janela unificada.
+### Encantar
+- Coluna de receitas com busca, favoritas e materiais; aplicar nos próprios
+  itens, converter essências e fabricar os itens do ofício.
+- Lista de compras de materiais por pedido, favorita ou lista salva.
+
+### Atendimento
+- Lê os pedidos do chat, reconhece o encantamento e avisa num cartão.
+- Pedidos com materiais que faltam, convite, sussurros editáveis, anúncios e
+  comandos automáticos; barra na janela de troca; portais e comida de mago.
+- Pagamentos, gorjetas, gold por hora, melhores clientes e histórico.
+
+### Geral
+- Preços: manual > sua leitura da AH > Mercador > Auctionator > leitura antiga.
+- Interface em português ou inglês, tema livro ou noite, letra de 70% a 160%.
+- Traz os seus dados dos três add-ons antigos (receitas, preços, listas,
+  pagamentos), uma vez e só quando você pede.
+- `/enc` abre a janela; `/enc erros` mostra os erros capturados.

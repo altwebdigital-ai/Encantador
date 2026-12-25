@@ -158,9 +158,6 @@ do  -- Geral -----------------------------------------------------------------
     O("check", "char:estado.pause", "Pausar convites", "Pause invites", "Nenhum convite sai pelo add-on. Os pedidos continuam entrando na lista.",
         "The add-on sends no invite. Requests keep coming into the list.")
     S("Dicas e avisos", "Tips and notices")
-    O("check", "ui.tips", "Dicas longas nas telas", "Long tooltips on screens", "Ao passar o mouse, mostra a explicação inteira. Desligado: só o essencial.",
-        "Hovering shows the full explanation. Off: only the essentials.")
-    O("check", "ui.hints", "Dicas no chat", "Tips in chat", "O add-on escreve no chat dicas de uso, além dos avisos.", "The add-on writes usage tips in chat, besides its notices.")
     O("check", "char:estado.useChatTab", "Aba própria no chat", "Own chat tab", "Os avisos do add-on vão para uma aba Encantador, fora do chat principal.",
         "The add-on's messages go to an Encantador tab, out of the main chat.")
     O("check", "news.auto", "Novidades depois de atualizar", "What's new after an update", "Abre a lista de novidades uma vez, no primeiro login da versão nova.",
