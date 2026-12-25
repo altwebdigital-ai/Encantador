@@ -287,6 +287,16 @@ eq(Guard.Reason("zzz"), "fora da fila", "motivo desconhecido") eq(Guard.Reason(T
 eq(Guard.Reason("vale_mais_na_ah", { ah = 15000, de = 12000 }), "vale mais na casa de leilões: 1g 50s x 1g 20s", "os dois valores")
 ok(Guard.Reason("melhor_que_o_seu", "[Robe]"):find("[Robe]", 1, true), "peca vestida no texto") ok(Guard.Reason("valioso", { value = 70000 }):find("7g", 1, true), "valor no texto")
 
+-- tirar uma so das puladas: as outras guardam a hora
+local e1, e2, e3 = piece(), piece(), piece() e3.guid = nil
+Guard.Skip(e1) T.advance(5) Guard.Skip(e2) T.advance(5) Guard.Skip(e3) T.advance(5)
+local saved = NS.Char().filaChar.skip local at2, at3 = saved[e2.guid].at, saved[e3.link].at
+signals = {}
+eq(Guard.Unskip(e1.guid), true, "Unskip") eq(Guard.IsSkipped(e1), false, "saiu") eq(table.concat(signals, " "), "guard:skip", "avisa uma vez")
+eq(saved[e2.guid].at, at2, "hora da segunda") eq(saved[e3.link].at, at3, "hora da terceira") eq(#Guard.Lists().skip, 2, "ficam duas")
+eq(Guard.Unskip(e1.guid), false, "ja saiu") eq(Guard.Unskip(nil), false, "nil") eq(Guard.Unskip(T.SECRET), false, "secreto") eq(#signals, 1, "nada tirado: sem sinal")
+eq(Guard.Unskip(e3.link), true, "sem guid, pelo link") eq(Guard.IsSkipped(e3), false, "saiu pelo link") eq(Guard.IsSkipped(e2), true, "a outra fica") Guard.ClearSkips()
+
 NS.DB().guard = nil e, i = piece() eq(check(e, i), "ok nil", "secao apagada no meio da sessao")
 NS.DB().guard = "x" NS.Char().filaChar = 4 eq(check(e, i), "ok nil", "secoes tortas no meio da sessao")
 

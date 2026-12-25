@@ -165,6 +165,16 @@ function Guard.IsSkipped(entry)
     local skip = SkipMap()
     return Has(skip, Text(entry.guid)) or Has(skip, Text(entry.link))
 end
+-- Tira uma so (key = guid; sem guid, o link, como em Guard.Lists().skip). As
+-- outras ficam com a hora delas. true se tirou.
+function Guard.Unskip(key)
+    key = Text(key)
+    local skip = SkipMap()
+    if not Has(skip, key) then return false end
+    skip[key] = nil
+    Changed("skip")
+    return true
+end
 function Guard.ClearSkips()
     wipe(SkipMap())
     Changed("skip")
