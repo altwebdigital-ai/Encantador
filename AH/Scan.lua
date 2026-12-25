@@ -42,6 +42,7 @@ local DEFAULTS = {
     list = {},              -- [chave] = { id, ilvl, suffix, max, name, quality, added, src }
     bought = {},            -- compras, da mais velha pra mais nova
     lastScan = {},          -- { t, seen, found, mode, pages }
+    mailSeen = false,       -- este cliente avisa quando a caixa de correio abre
 }
 NS.Defaults("ah", DEFAULTS)
 
@@ -57,6 +58,8 @@ local FOREIGN_ROWS = 20
 local MAX_DROPS = 5
 local OLD_PRICE = 72                    -- horas
 local LIST_MAX, BOUGHT_MAX = 500, 500
+local LAST_WORN_SLOT = 19
+local MAIL_GRACE = 10                   -- segundos: a bolsa pode mudar depois de fechar o correio
 local KEEP_DAYS = 30 * 24 * 3600
 local EPSILON = 1e-9
 
@@ -133,7 +136,13 @@ local function Ask(fn, ...)
     return v
 end
 
+-- Quem comprou. No Forever o primeiro nome se repete entre personagens da mesma conta e o reino vem
+-- vazio: o identificador unico do personagem vem primeiro, depois o nome completo.
 local function Me()
+    local guid = UnitGUID and Text(UnitGUID("player"))
+    if guid then return guid end
+    local full = NS.People and NS.People.Me and select(2, NS.Safe(NS.People.Me))
+    if Text(full) then return Text(full) end
     local realm = GetRealmName and Text(GetRealmName()) or "?"
     return tostring(Text(NS.Player()) or "?") .. "-" .. realm
 end
@@ -1461,6 +1470,21 @@ local function Pieces(id)
     return out
 end
 
+-- As das bolsas e as vestidas: tudo que da pra ver sem abrir o banco.
+local function Copies(id)
+    local out = Pieces(id)
+    for slot = 1, LAST_WORN_SLOT do
+        local link = Text(Ask(GetInventoryItemLink, "player", slot))
+        local worn = ID(Ask(GetInventoryItemID, "player", slot)) or NS.ItemIDFrom(link)
+        if worn == id then
+            local at = ItemLocation and C_Item and C_Item.GetItemGUID
+                and Ask(ItemLocation.CreateFromEquipmentSlot, ItemLocation, slot)
+            out[#out + 1] = { id = id, link = link, guid = at and Text(Ask(C_Item.GetItemGUID, at)), worn = slot }
+        end
+    end
+    return out
+end
+
 local function Guids(pieces)
     local out = {}
     for _, e in ipairs(pieces) do
@@ -1483,6 +1507,16 @@ local function LinkFits(p, link)
     return not info or p.ilvl <= 0 or info.ilvl == p.ilvl
 end
 
+-- A compra chega pelo correio. Peca que apareceu com a caixa fechada veio de
+-- saque, troca ou banco. So vale depois de provado que o cliente avisa.
+local mailOpen, mailClosedAt = false, nil
+local firstLook = true          -- entrou no jogo agora: nao da pra saber de onde veio
+
+local function MayBeFromMail()
+    if firstLook or mailOpen or not On("mailSeen") then return true end
+    return mailClosedAt ~= nil and clock() - mailClosedAt < MAIL_GRACE
+end
+
 -- Compra de outro personagem so vale depois de olhar o que ja havia aqui.
 local function Mine(p)
     local me = Me()
@@ -1497,11 +1531,14 @@ end
 function Scan.Bought(entry)
     local id = type(entry) == "table" and ID(entry.id)
     if not id then return nil end
+    -- peca comprada nunca esta vinculada antes de desencantar
+    if NS.IsSecret(entry.bound) or entry.bound then return nil end
     local list, guid = Purchases(), Text(entry.guid)
     if guid then
         for _, p in ipairs(list) do
             if p.guid == guid then return Open(p) and p.cost or nil end
         end
+        if not MayBeFromMail() then return nil end
         for _, p in ipairs(list) do
             if p.id == id and Open(p) and p.guid == "" and Mine(p) and not Has(p.had, guid) and LinkFits(p, entry.link) then
                 p.guid = guid
@@ -1517,15 +1554,19 @@ function Scan.Bought(entry)
         if p.id == id and Open(p) and p.guid == "" and Mine(p) and LinkFits(p, entry.link) then open[#open + 1] = p end
     end
     if #open == 0 then return nil end
-    local total, position = 0, nil
-    for _, e in ipairs(Pieces(id)) do
+    -- chegaram = todas menos as que ja havia; so as soltas podem ser as compradas
+    local all, loose, position = 0, 0, nil
+    for _, e in ipairs(Copies(id)) do
         if LinkFits(open[1], e.link) then
-            total = total + 1
-            if e.bag == entry.bag and e.slot == entry.slot then position = total end
+            all = all + 1
+            if not e.worn and not e.bound then
+                loose = loose + 1
+                if e.bag == entry.bag and e.slot == entry.slot then position = loose end
+            end
         end
     end
-    local marked = min(#open, max(0, total - OldCopies(open[1])))
-    local index = position and position - (total - marked)
+    local marked = min(#open, loose, max(0, all - OldCopies(open[1])))
+    local index = position and position - (loose - marked)
     return index and index >= 1 and open[index] and open[index].cost or nil
 end
 
@@ -1599,13 +1640,13 @@ local function ReviewPurchases()
     local list, keep, lost = Purchases(), {}, 0
     for _, p in ipairs(list) do
         if Open(p) and p.guid == "" and p.char ~= me and p.seen[me] == nil then
-            local pieces = Pieces(p.id)
+            local pieces = Copies(p.id)
             for _, guid in ipairs(Guids(pieces)) do p.had[#p.had + 1] = guid end
             p.seen[me] = #pieces
         end
         local stay = now - (p.usedAt or p.t) < KEEP_DAYS
         if not stay and Open(p) then
-            if p.guid == "" then lost = lost + 1 else stay = Has(Guids(Pieces(p.id)), p.guid) end
+            if p.guid == "" then lost = lost + 1 else stay = Has(Guids(Copies(p.id)), p.guid) end
         end
         if stay then keep[#keep + 1] = p end
     end
@@ -1613,6 +1654,32 @@ local function ReviewPurchases()
     Sec().bought, cleanBought = keep, keep
     if lost > 0 then NS.Print("%d compra(s) de mais de 30 dias não chegou às bolsas: tirei da lista.", lost) end
     BuysChanged()
+end
+
+-- Assim que a bolsa muda: peca nova com o correio aberto e casada com a compra;
+-- com ele fechado, vai pro "ja havia" e nunca mais e confundida.
+local function ClassifyArrivals()
+    local waiting = {}
+    for _, p in ipairs(Purchases()) do
+        if Open(p) and p.guid == "" and Mine(p) then
+            waiting[p.id] = waiting[p.id] or {}
+            table.insert(waiting[p.id], p)
+        end
+    end
+    for id, list in pairs(waiting) do
+        for _, e in ipairs(Pieces(id)) do
+            if Text(e.guid) and Text(e.link) then       -- sem link ainda: na proxima leitura
+                if MayBeFromMail() then
+                    Scan.Bought(e)
+                else
+                    for _, p in ipairs(list) do
+                        if p.guid ~= e.guid and not Has(p.had, e.guid) then p.had[#p.had + 1] = e.guid end
+                    end
+                end
+            end
+        end
+    end
+    firstLook = false
 end
 
 local function Remember(buy, how)
@@ -1726,7 +1793,7 @@ function Scan.Buy()
         UpdateRow(row, offer)
         return Refuse("não vale mais com os preços de agora (%s)", Scan.ReasonText(broken))
     end
-    local pieces = Pieces(row.id)
+    local pieces = Copies(row.id)
     local buy = {
         auctionID = q.auctionID, price = q.price, link = q.link, ilvl = q.ilvl, row = row, net = e.net,
         at = clock(), untilAt = clock() + BUY_TIMEOUT, before = money, had = Guids(pieces), hadN = #pieces,
@@ -2076,7 +2143,18 @@ NS.Listen("OPCAO", function(_, section)
     if section == "ah" or section == "de" or section == "prices" or section == "learn" then RevalueSoon() end
 end)
 
-NS.Listen("BOLSAS", ReviewPurchases)
+NS.Listen("BOLSAS", function()
+    ReviewPurchases()
+    ClassifyArrivals()
+end)
+NS.On("MAIL_SHOW", function()
+    mailOpen = true
+    Sec().mailSeen = true
+end)
+NS.On("MAIL_CLOSED", function()
+    if mailOpen then mailClosedAt = clock() end
+    mailOpen = false
+end)
 
 NS.Locale.Add({
     ["abra a casa de leilões"] = "open the auction house",
