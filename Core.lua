@@ -85,8 +85,20 @@ function NS.T(s, ...)
     return s
 end
 
+-- Saida de texto. NS.Sink (posto pelo ChatTab) pode levar a linha pra aba do
+-- addon; se nao existir, recusar ou falhar, a linha sai no chat normal.
+function NS.Write(line)
+    line = tostring(line)
+    local sink = NS.Sink
+    if type(sink) == "function" then
+        local ok, taken = pcall(sink, line)
+        if ok and taken then return end
+    end
+    print(line)
+end
+
 function NS.Print(msg, ...)
-    print("|cffe8c66aEncantador:|r " .. tostring(NS.T(tostring(msg), ...)))
+    NS.Write("|cffe8c66aEncantador:|r " .. tostring(NS.T(tostring(msg), ...)))
 end
 
 -------------------------------------------------------------------------------
@@ -542,7 +554,7 @@ local function RunSlash(msg)
     else
         NS.Print("Comandos:")
         for _, n in ipairs(commandOrder) do
-            print("  |cffe8c66a/enc " .. n .. "|r  " .. tostring(NS.T(commands[n].help or "")))
+            NS.Write("  |cffe8c66a/enc " .. n .. "|r  " .. tostring(NS.T(commands[n].help or "")))
         end
     end
 end
@@ -558,7 +570,7 @@ NS.Slash("erros", function()
     end
     NS.Print("Erros desta sessão: %d", #NS.errors)
     for i = math.max(1, #NS.errors - 4), #NS.errors do
-        print("  " .. tostring(NS.errors[i].msg))
+        NS.Write("  " .. tostring(NS.errors[i].msg))
     end
 end, "mostra os últimos erros do addon")
 
