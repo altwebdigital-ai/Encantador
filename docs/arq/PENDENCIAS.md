@@ -68,3 +68,8 @@ Facts about the REAL modules that differ from, or add to, the specs. Screen buil
 
 ### Guard
 - Rule 15 comparison runs when `guard.betterAH` is on, or the piece is unbound and `guard.boe` is not "sempre". A bound piece is never treated as bought.
+
+### Facts read from the player's real saved files (2026-12-25, read-only)
+- **`GetRealmName()` returns "" on Forever**: Enchanting4Ever keyed the character as `"Azr-"` and prices as `"-Horde"`; Ace add-ons as `"Name - "`. Never treat an empty realm as "unknown"; `Prices.RealmKey()` gives `"-Horde"`.
+- `UnitName("player")` is the first name only; two characters of the account share it (the surname differs). Per-character data must live in `EncantadorCharDB`, never in a table keyed by `UnitName`.
+- Import ran against the real files: 42 recipes + skill + 42 prices (E4E), 1 filter word (PE), 2 learned items + 3 never-disenchant items (DP); second run asks first. New signal `IMPORTADO(key, lines)`; `Import.Run` asks by itself (the screen does not ask again).
