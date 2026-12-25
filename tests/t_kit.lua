@@ -495,6 +495,88 @@ Kit.Resizable = function(...) passed = { ... } end
 local rw = Kit.Window("Estica", "x", 500, 400, { resizable = { 300, 200, 900, 800 } })
 eq(passed[1], rw, "janela") eq(passed[2], "EncantadorEstica", "chave") eq(passed[6], 800, "limites") Kit.Resizable = nil
 
+-------------------------------------------------------------------------------
+-- opacidade da pagina: so a pagina, nunca letra nem moldura
+-------------------------------------------------------------------------------
+local function layers(f)                         -- alfa das texturas da pagina e da cor de base
+    local pages, solid = {}, {}
+    for _, t in ipairs(T.frames) do
+        if rawget(t, "_parent") == f and type(rawget(t, "_tex")) == "string" and t._tex:find("Art\\Page", 1, true) then pages[#pages + 1] = t end
+    end
+    return pages
+end
+local ow = Kit.Window("Opaca", "x", 500, 400)
+local pageA = {}
+for _, t in ipairs(layers(ow)) do rawset(t, "SetAlpha", function(s, a) pageA[s] = a end) end
+eq(#layers(ow), 9, "nove pecas de pagina")
+local windowAlpha = 0 rawset(ow, "SetAlpha", function() windowAlpha = windowAlpha + 1 end)
+eq(ow:SetPageAlpha(0.7), 0.7, "aplica") local count = 0 for _, a in pairs(pageA) do eq(a, 0.7, "peca da pagina") count = count + 1 end eq(count, 9, "todas") eq(windowAlpha, 0, "a janela (letra, moldura) nao muda")
+eq(ow:SetPageAlpha(0.1), 0.5, "piso 0,5") eq(ow:SetPageAlpha(7), 1, "teto 1") eq(ow:SetPageAlpha(0 / 0), 1, "NaN") eq(ow:SetPageAlpha("x"), 1, "lixo")
+NS.DB().ui.opacity = 0.6 NS.Emit("OPCAO", "ui", "opacity") eq(ow:GetPageAlpha(), 0.6, "segue ui.opacity") eq(panel:GetPageAlpha(), 1, "painel embutido nao segue")
+ow:SetPageAlpha(0.9) NS.Emit("OPCAO", "ui", "opacity") eq(ow:GetPageAlpha(), 0.9, "valor da tela manda") ow:SetPageAlpha(nil) eq(ow:GetPageAlpha(), 0.6, "nil volta a seguir")
+Kit.SetTheme("noite") for _, a in pairs(pageA) do eq(a, 0.6, "tema novo mantem") end Kit.SetTheme("livro")
+eq(Kit.Window("Opaca2", "x", 500, 400):GetPageAlpha(), 0.6, "janela nova ja nasce assim")
+for _, lixo in ipairs({ "x", {}, 0 / 0, -5 }) do NS.DB().ui.opacity = lixo NS.Emit("OPCAO", "ui", "opacity") ok(ow:GetPageAlpha() >= 0.5 and ow:GetPageAlpha() <= 1, "opacidade salva torta") end
+NS.DB().ui.opacity = nil NS.Emit("OPCAO", "ui", "opacity")
+
+-------------------------------------------------------------------------------
+-- lista com altura variavel
+-------------------------------------------------------------------------------
+local asked2, widths = 0, {}
+local cards = {} for i = 1, 40 do cards[i] = { n = i, h = 30 + (i % 4) * 25 } end      -- 55, 80, 105, 30...
+local drew, vmade, rowAt = {}, 0, {}
+local vl = Kit.List(host, { width = 300, height = 224, columns = { { key = "n", label = "N", flex = true, top = 6 }, { key = "m", width = 80, wrap = true, top = 20 } },
+    rowHeight = function(it, w) asked2 = asked2 + 1 widths[w] = true if it.h == "erro" then error("altura") end return it.h end,
+    makeRow = function(r) vmade = vmade + 1 rawset(r, "SetPoint", function(row, _, _, y) rowAt[row] = y end) r.b = Kit.Button(r, "x", 20, 18) r:Place(r.b, "m", "RIGHT", 0, 4) end,
+    draw = function(r, it) drew[#drew + 1] = it.n r.cells.n:SetText(it.n) end })
+vl:SetItems(cards)
+local sum = 0 for _, c in ipairs(cards) do sum = sum + c.h end
+eq(vl:VisibleRows(), 3, "55 + 80 + 105: tres linhas em 200 px") eq(vmade, 3, "so as que aparecem") eq(vl.rows[2]:GetHeight(), 80, "altura do item") eq(vl.bar:IsShown(), true, "barra")
+ok(widths[300] and widths[288], "mede com a barra descontada") eq(vl.rows[1].item, cards[1], "primeira") eq(vl:ColumnWidth("m"), 80, "largura da coluna")
+asked2 = 0 run(vl, "OnMouseWheel", -1)
+eq(asked2, 0, "rolar nao mede de novo") eq(vl.rows[1].item, cards[2], "60 px: a primeira (55) saiu") eq(rowAt[vl.rows[1]], 5, "e a segunda esta 5 px cortada em cima") eq(vl:GetOffset(), 1, "GetOffset")
+-- em qualquer rolagem: linhas coladas, na ordem, cobrindo a vista, sem repetir item
+for step = 0, 200 do
+    vl.bar:SetValue(step * 14)
+    local y, want = rowAt[vl.rows[1]], vl:GetOffset() + 1
+    for k = 1, vl:VisibleRows() do
+        local r = vl.rows[k]
+        if r.item ~= cards[want + k - 1] or rowAt[r] ~= y then error("linha " .. k .. " errada na rolagem " .. step) end
+        y = y - r:GetHeight()
+    end
+    if y > -200 and vl:GetOffset() + vl:VisibleRows() < 40 then error("buraco embaixo na rolagem " .. step) end
+end
+ok(vmade <= 8, "reaproveita as linhas (" .. vmade .. ")")
+vl:ScrollTo(40) eq(vl.rows[vl:VisibleRows()].item, cards[40], "ScrollTo no fim") eq(rowAt[vl.rows[vl:VisibleRows()]] - cards[40].h, -200, "inteira, encostada embaixo")
+vl:ScrollTo(1) eq(vl:GetOffset(), 0, "volta") vl:ScrollTo(20) local seen20 for k = 1, vl:VisibleRows() do seen20 = seen20 or vl.rows[k].item == cards[20] end ok(seen20, "ScrollTo no meio mostra o item")
+vl:SetItems({ { n = 1, h = 900 }, { n = 2, h = 30 } }) eq(vl:VisibleRows(), 2, "encurtou: a rolagem se contem no fim novo") vl:ScrollTo(1) eq(vl:VisibleRows(), 1, "item mais alto que a lista aparece") vl:ScrollTo(2) eq(vl.rows[vl:VisibleRows()].item.n, 2, "e da pra passar dele") vl:ScrollTo(1) eq(vl:GetOffset(), 0, "comeco dele")
+vl:SetItems({ { n = 1, h = "erro" } }) eq(vl.rows[1]:GetHeight(), 24, "altura quebrada: padrao") eq(#T.errors, 1, "erro registrado") T.errors, NS.errors = {}, {}
+vl:SetItems({ { n = 1, h = 0 / 0 }, { n = 2, h = -5 }, { n = 3, h = "x" }, { n = 4, h = 1 / 0 }, { n = 5 } }) eq(vl:VisibleRows(), 5, "alturas tortas") eq(vl.rows[2]:GetHeight(), 12, "minimo") eq(vl.bar:IsShown(), false, "cabe: sem barra") eq(vl.innerWidth, 300, "largura inteira")
+vl:SetItems({}) eq(vl.emptyText:IsShown(), true, "vazia") run(vl, "OnMouseWheel", -1)
+vl:SetItems(cards) cards[1].h = 150 vl:Refresh() eq(vl.rows[1]:GetHeight(), 150, "Refresh mede de novo") cards[1].h = 55
+vl:SetSort("n", true) eq(vl.rows[1].item, cards[40], "ordena") eq(vl:GetOffset(), 0, "do topo")
+local many = {} for i = 1, 5000 do many[i] = { n = i, h = 20 + i % 30 } end
+vl:SetSort(nil) vl:SetItems(many) vl:ScrollTo(5000) eq(vl.rows[vl:VisibleRows()].item, many[5000], "5.000 itens") ok(#vl.rows < 14, "poucas linhas (" .. #vl.rows .. ")")
+Kit.SetFontScale(1.6) Kit.SetTheme("noite") NS.RunSlash("lang en") NS.RunSlash("lang pt") Kit.SetTheme("livro") Kit.SetFontScale(1) eq(vl.rows[vl:VisibleRows()].item ~= nil, true, "letra, tema e idioma")
+eq(Kit.TextHeight("", 12, 100), 0, "sem texto, sem altura") eq(Kit.TextHeight(nil), 0, "nil") eq(Kit.TextHeight(T.SECRET, 12, 100), 0, "secreto") ok(Kit.TextHeight("oi", 12, 100) > 0, "mede")
+
+-------------------------------------------------------------------------------
+-- cadeado, linhas do cabecalho, posicao torta, /enc layout
+-------------------------------------------------------------------------------
+local lw = Kit.Window("Presa", "x", 500, 400) local went2 = 0 rawset(lw, "StartMoving", function() went2 = went2 + 1 end)
+NS.DB().ui.locked = true run(lw.drag, "OnDragStart") run(lw.drag, "OnDragStop") eq(went2, 0, "cadeado: nao anda") NS.DB().ui.locked = nil run(lw.drag, "OnDragStart") run(lw.drag, "OnDragStop") eq(went2, 1, "sem cadeado anda")
+local where rawset(lw, "SetPoint", function(_, p, _, rp, x, y) where = { p, rp, x, y } end)
+for i, junk in ipairs({ "x", 5, {}, { p = "TOP" }, { p = {}, rp = "TOP", x = 1, y = 1 }, { p = "TOP", rp = "TOP", x = 0 / 0, y = 1 }, { p = "TOP", rp = "TOP", x = 1 / 0, y = 1 }, { p = "TOP", rp = "LADO", x = 1, y = 1 } }) do
+    NS.DB().ui.pos.EncantadorPresa = junk lw:RestorePosition() eq(where[1], "CENTER", "posicao torta " .. i) eq(where[3], 0, "no centro " .. i)
+end
+local hw = Kit.Window("Cab", "x", 700, 500, { headerRows = 1 })
+eq(hw.headerRows, 1, "opts.headerRows") ok(hw.header2 and hw.header2.rows[1], "linha") eq(hw.header2:IsShown(), true, "a vista") local h1 = hw.bodyHeight
+hw:SetHeaderRows(2) eq(#hw.header2.rows, 2, "duas") eq(hw.bodyHeight, h1 - 28, "o corpo desce junto") hw:SetHeaderRows(1) eq(hw.header2.rows[2]:IsShown(), false, "sobrou, some")
+hw:SetHeaderRows(0) eq(hw.header2:IsShown(), false, "nenhuma") eq(hw.headHeight, 40, "so a faixa") hw:SetHeaderRows("lixo") hw:SetHeaderRows(99) eq(hw.headerRows, 3, "no maximo 3")
+local out = {} NS.Sink = function(l) out[#out + 1] = l return true end
+local printed = #T.printed win:Open() rawset(win, "GetRegions", function() return fake("cortado", 0, 40, 30, 20, 90) end) NS.RunSlash("layout") NS.Sink = nil rawset(win, "GetRegions", nil)
+ok(#out >= 2 and out[1]:find("cortado", 1, true), "/enc layout sai por NS.Write") eq(#T.printed, printed, "e nao pelo print")
+
 T.noErrors("nenhum erro no caminho todo")
 
 -- escolha salva de um tema que so sera registrado depois: nao se perde

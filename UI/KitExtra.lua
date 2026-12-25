@@ -743,21 +743,13 @@ end
 -------------------------------------------------------------------------------
 local sizing
 
--- Mesmo formato que o Kit grava ao arrastar (ui.pos, em unidades de tela).
-local function SavePosition(win)
-    local p, _, rp, x, y = win:GetPoint(1)
-    if not p then return end
-    local s = win._scale or 1
-    UI().pos[win.key or "?"] = { p = p, rp = rp or p, x = floor((x or 0) * s + 0.5), y = floor((y or 0) * s + 0.5) }
-end
-
 -- Prende pelo canto de cima a esquerda (minimizar encolhe pra cima).
 local function PinTopLeft(win)
     local left, top = win:GetLeft(), win:GetTop()
     if not left or not top then return end
     win:ClearAllPoints()
     win:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
-    SavePosition(win)
+    Kit.SavePosition(win, win.key or "?")
 end
 
 function Kit.Resizable(win, key, minW, minH, maxW, maxH, onSize)
@@ -814,7 +806,7 @@ function Kit.Resizable(win, key, minW, minH, maxW, maxH, onSize)
         win:StopMovingOrSizing()
         if win.SetUserPlaced then pcall(win.SetUserPlaced, win, false) end
         UI().sizes[key] = { w = floor((win:GetWidth() or s.w) + 0.5), h = floor((win:GetHeight() or s.h) + 0.5) }
-        SavePosition(win)
+        Kit.SavePosition(win, win.key or "?")
     end
     grip:SetScript("OnMouseDown", NS.Wrap(function(_, mouse)
         if mouse ~= nil and mouse ~= "LeftButton" then return end
@@ -853,17 +845,33 @@ end)
 
 -------------------------------------------------------------------------------
 -- Kit.Minimize(win, ligado) -> true se mudou (ou ja estava)
--- Fica so a faixa do titulo; o canto de cima a esquerda nao sai do lugar.
+-- Fica so a faixa do titulo (e as linhas de win:SetHeaderRows); o canto de cima
+-- a esquerda nao sai do lugar.
 -------------------------------------------------------------------------------
-local HEADER = 40
+local HEADER, MEDAL = 40, 68
 local MAIN = "EncantadorMain"                   -- a unica que lembra entre sessoes
 
--- Peca da faixa de cima: presa em cima e com a altura dela.
-local function InHeader(win, region)
-    if region == win.title then return true end
+-- Peca da faixa de cima: presa em cima e com a altura dela (ou a do medalhao).
+local function InHeader(win, region, medal)
+    if region == win.title or (medal and region == win.icon) then return true end
     local p, _, rp = region:GetPoint(1)
-    return type(p) == "string" and type(rp) == "string" and p:find("^TOP") ~= nil and rp:find("^TOP") ~= nil
-        and floor((region:GetHeight() or 0) + 0.5) == HEADER
+    if type(p) ~= "string" or type(rp) ~= "string" or not p:find("^TOP") or not rp:find("^TOP") then return false end
+    local h = floor((region:GetHeight() or 0) + 0.5)
+    return h == HEADER or (medal and h == MEDAL)
+end
+
+-- Fundo das linhas do cabecalho quando a pagina some.
+local function MiniBack(win)
+    if win._miniBack then return win._miniBack end
+    local back = {}
+    for i, c in ipairs({ "wood", "metal", "bg" }) do
+        local t = Kit.Fill(win, c, 1, "BACKGROUND", i - 4)
+        t:SetPoint("TOPLEFT", i, 2 - HEADER)
+        t:SetPoint("BOTTOMRIGHT", -i, i)
+        back[i] = t
+    end
+    win._miniBack = back
+    return back
 end
 
 function Kit.Minimize(win, on)
@@ -883,37 +891,231 @@ function Kit.Minimize(win, on)
     if on then
         win._fullH = win:GetHeight()
         win._mini = {}
+        -- com linhas no cabecalho o medalhao cabe inteiro
+        local height = win.headHeight or HEADER
+        local medal = win.hasMedal and height >= MEDAL
         for _, r in ipairs({ win:GetRegions() }) do
-            if r ~= win.icon and r:IsShown() and not InHeader(win, r) then
+            if r ~= win.icon and r:IsShown() and not InHeader(win, r, medal) then
                 r:Hide()
                 win._mini[#win._mini + 1] = r
             end
         end
-        -- o medalhao nao cabe: o icone vai pro soquete da ponta
-        win._iconW = win.icon:GetWidth()
-        win._iconPoint = { win.icon:GetPoint(1) }
-        win.icon:ClearAllPoints()
-        win.icon:SetSize(17, 17)
-        win.icon:SetPoint("CENTER", win, "TOPLEFT", 15, -14.5)
+        if height > HEADER then for _, t in ipairs(MiniBack(win)) do t:Show() end end
+        if not medal then
+            -- o medalhao nao cabe: o icone vai pro soquete da ponta
+            win._iconW = win.icon:GetWidth()
+            win._iconPoint = { win.icon:GetPoint(1) }
+            win.icon:ClearAllPoints()
+            win.icon:SetSize(17, 17)
+            win.icon:SetPoint("CENTER", win, "TOPLEFT", 15, -14.5)
+        end
         win.minimized = true
         win.body:Hide()
         if win.sizer then win.sizer.grip:Hide() end
-        win:SetHeight(HEADER)
+        win:SetHeight(height)
     else
         win.minimized = false
         win:SetHeight(win._fullH or 400)
         for _, r in ipairs(win._mini or {}) do r:Show() end
         win._mini = nil
+        for _, t in ipairs(win._miniBack or {}) do t:Hide() end
         local p = win._iconPoint
-        win.icon:ClearAllPoints()
-        win.icon:SetSize(win._iconW or 48, win._iconW or 48)
-        win.icon:SetPoint(p[1], p[2], p[3], p[4], p[5])
+        if p then
+            win._iconPoint = nil
+            win.icon:ClearAllPoints()
+            win.icon:SetSize(win._iconW, win._iconW)
+            win.icon:SetPoint(p[1], p[2], p[3], p[4], p[5])
+        end
         win.body:Show()
         if win.sizer then win.sizer.grip:Show() end
         if win:IsVisible() then win:Refresh() end
     end
     if win.key == MAIN then UI().minimized = on end
     return true
+end
+
+-------------------------------------------------------------------------------
+-- Kit.Float(nome, w, h, opts): quadro pequeno arrastavel, lugar em ui.pos[nome].
+-- opts: title, close = true (x), point = { "TOP", x, y } (lugar de fabrica),
+-- strata, bare = true (sem fundo: so carrega cartoes, que viram alca com
+-- f:AddHandle(cartao)). Nunca por botao seguro dentro: ele precisa abrir,
+-- fechar e andar em combate.
+-------------------------------------------------------------------------------
+local floats, floatByName = {}, {}
+Kit.floats = floats
+
+function Kit.Float(name, w, h, opts)
+    name = tostring(name or "?")
+    if floatByName[name] then return floatByName[name] end
+    opts = opts or {}
+    local f = Kit.Panel(UIParent, max(48, w or 200), max(48, h or 80), { small = true, bare = opts.bare, follow = true })
+    f:Hide()
+    f.key, f._path = name, name
+    floats[#floats + 1], floatByName[name] = f, f
+    f:SetFrameStrata(opts.strata or "MEDIUM")
+    f:SetToplevel(true)
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    if f.SetDontSavePosition then f:SetDontSavePosition(true) end
+    local point = type(opts.point) == "table" and opts.point or {}
+
+    local moving = false
+    function f:StopDrag()
+        if not moving then return end
+        moving = false
+        self:StopMovingOrSizing()
+        if self.SetUserPlaced then pcall(self.SetUserPlaced, self, false) end
+        PinTopLeft(self)                        -- crescer (mais avisos) desce, nao anda
+    end
+    local function Start()
+        if UI().locked == true then return end
+        moving = true
+        f:StartMoving()
+    end
+    local function Stop() f:StopDrag() end
+    -- outro quadro de dentro que tambem arrasta o conjunto
+    function f:AddHandle(handle)
+        handle:EnableMouse(true)
+        handle:RegisterForDrag("LeftButton")
+        handle:HookScript("OnDragStart", NS.Wrap(Start))
+        handle:HookScript("OnDragStop", NS.Wrap(Stop))
+        return handle
+    end
+    if not opts.bare then f:AddHandle(f) end
+    f:HookScript("OnHide", NS.Wrap(Stop))
+    f:HookScript("OnShow", NS.Wrap(function(self)
+        if self:IsProtected() == true and not self._warned then
+            self._warned = true
+            error("Kit.Float \"" .. name .. "\": botao seguro dentro trava o quadro em combate; use Kit.Window")
+        end
+    end))
+
+    function f:RestorePosition() Kit.RestorePosition(self, name, point[1] or "TOP", point[2] or 0, point[3] or -140) end
+    function f:ResetPosition()
+        self:StopDrag()
+        UI().pos[name] = nil
+        self:RestorePosition()
+    end
+    function f:ApplyScale()
+        self._scale = Kit.UIScale()
+        self:SetScale(self._scale)
+        self:RestorePosition()
+    end
+    function f:Open() self:Show() return true end
+    function f:Close() self:Hide() return true end
+    function f:Toggle() self:SetShown(not self:IsShown()) return true end
+
+    if opts.close then
+        f.close = Kit.IconButton(f, "close", 18, "Fechar", function() f:Close() end)
+        f.close:SetPoint("TOPRIGHT", -8, -8)
+    end
+    if opts.title then
+        f.title = Kit.Text(f, 13, "gold")
+        f.title:SetPoint("TOPLEFT", 12, -10)
+        f.title:SetPoint("TOPRIGHT", opts.close and -30 or -12, -10)
+        f.title:Shrink(0.8)
+        f.title:SetText(opts.title)
+        f.body:ClearAllPoints()
+        f.body:SetPoint("TOPLEFT", 12, -33)
+        f.body:SetPoint("BOTTOMRIGHT", -12, 11)
+    end
+    function f:SetTitle(t) if self.title then self.title:SetText(t) end end
+    f:ApplyScale()
+    return f
+end
+
+NS.Listen("OPCAO", function(_, section)
+    if section ~= "ui" then return end
+    for _, f in ipairs(floats) do if f._scale ~= Kit.UIScale() then f:ApplyScale() end end
+end)
+
+-------------------------------------------------------------------------------
+-- Kit.Away(win, getOn, getAlpha): a janela esmaece com o mouse longe dela.
+-- Sem as funcoes, usa ui.awayOn e ui.away. So ha relogio com a opcao ligada e
+-- a janela na tela. Nao esmaece: escrevendo numa caixa dela, com um menu
+-- aberto, arrastando, nem com controle. Valor que nao fica abaixo da
+-- opacidade normal (ui.opacity) nao muda nada.
+-------------------------------------------------------------------------------
+local AWAY_CHECK, AWAY_FADE = 0.2, 0.2
+
+function Kit.Away(win, getOn, getAlpha)
+    if win.away then return win.away end
+    local A = { alpha = 1 }
+    win.away = A
+    local clock, target
+
+    local function On()
+        if GamePad() then return false end
+        if not getOn then return UI().awayOn == true end
+        local ok, v = NS.Safe(getOn)
+        return ok and v and true or false
+    end
+    local function Value()
+        local v
+        if getAlpha then
+            local ok, x = NS.Safe(getAlpha)
+            v = ok and x or nil
+        else
+            v = UI().away
+        end
+        v = Clamp(Number(v) and v or 0.5, 0.1, 1)
+        local normal = UI().opacity
+        return v < Clamp(Number(normal) and normal or 1, 0.5, 1) and v or 1
+    end
+    local function Writing()
+        local e = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() or nil
+        for _ = 1, 30 do
+            if not e then return false end
+            if e == win then return true end
+            e = e.GetParent and e:GetParent() or nil
+        end
+        return false
+    end
+    local function Here()
+        local menu = _G.EncantadorKitPopup
+        return win:IsMouseOver() == true or Writing() or (win.sizer ~= nil and sizing == win.sizer)
+            or (menu ~= nil and menu:IsShown()) or (pop ~= nil and pop:IsShown())
+    end
+
+    local fader = CreateFrame("Frame", nil, win)
+    local function Set(a)
+        A.alpha = a
+        win:SetAlpha(a)
+    end
+    local function Go(to)
+        if to == target then return end
+        target = to
+        fader:SetScript("OnUpdate", NS.Wrap(function(self, elapsed)
+            local step = (elapsed or 0) / AWAY_FADE
+            local now = A.alpha < target and min(target, A.alpha + step) or max(target, A.alpha - step)
+            Set(now)
+            if now == target then self:SetScript("OnUpdate", nil) end
+        end))
+    end
+    local function Rest()
+        if clock then clock:Cancel() end
+        clock, target = nil, 1
+        fader:SetScript("OnUpdate", nil)
+        if A.alpha ~= 1 then Set(1) end
+    end
+    -- chamar se getOn mudar sem passar pelo sinal OPCAO
+    function A:Sync()
+        if not win:IsVisible() or not On() then Rest() return end
+        if not clock then
+            target = A.alpha
+            clock = NS.Ticker(AWAY_CHECK, function() A:Check() end)
+        end
+    end
+    function A:Check()
+        if not win:IsVisible() or not On() then Rest() return end
+        Go(Here() and 1 or Value())
+    end
+    function A:IsRunning() return clock ~= nil end
+    win:HookScript("OnShow", NS.Wrap(function() A:Sync() end))
+    win:HookScript("OnHide", NS.Wrap(Rest))
+    NS.Listen("OPCAO", function(_, section) if section == "ui" then A:Sync() end end)
+    A:Sync()
+    return A
 end
 
 -------------------------------------------------------------------------------
@@ -1072,6 +1274,7 @@ function Kit.ResetAll()
     ui.pos, ui.sizes, ui.minimized = {}, {}, false
     Kit.SetScale(1)
     for _, win in ipairs(Kit.windows) do NS.Safe(ResetWindow, win) end
+    for _, f in ipairs(floats) do NS.Safe(f.ResetPosition, f) end
     NS.Emit("OPCAO", "ui", "pos")
 end
 

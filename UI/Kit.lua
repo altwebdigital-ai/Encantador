@@ -221,7 +221,15 @@ end
 Kit.SetIcon = SetIcon
 
 -- Pagina em 9 pecas (cantos fixos), com a cor chapada embaixo.
-local function PageBackground(f, l, t, r, b)
+-- size = canto na tela (menor em quadro pequeno). Da ao quadro
+-- f:SetPageAlpha(a): so a pagina fica transparente, nunca texto nem moldura.
+-- a = 0.5 a 1; nil volta a seguir a opcao ui.opacity (se o quadro a segue).
+local function PageOpacity(v)
+    v = tonumber(v)
+    return v and v == v and Clamp(v, 0.5, 1) or 1
+end
+
+local function PageBackground(f, l, t, r, b, size, follows)
     local base = Fill(f, "bg", 1, "BACKGROUND", -7)
     base:SetPoint("TOPLEFT", l, -t)
     base:SetPoint("BOTTOMRIGHT", -r, b)
@@ -230,7 +238,23 @@ local function PageBackground(f, l, t, r, b)
     local rows = { { Y0, K }, { Y0 + K, Y1 - Y0 - 2 * K }, { Y1 - K, K } }
     local p = {}
     for i = 1, 9 do p[i] = f:CreateTexture(nil, "BACKGROUND", nil, -6) end
-    for _, i in ipairs({ 1, 3, 7, 9 }) do p[i]:SetSize(K, K) end
+    for _, i in ipairs({ 1, 3, 7, 9 }) do p[i]:SetSize(size or K, size or K) end
+    local own, alpha = nil, 1
+    -- sem a pagina pintada (ou inteira) a cor chapada fica embaixo; transparente,
+    -- so uma das duas aparece, senao as duas somadas tapam mais que o pedido
+    local function ShowAlpha()
+        base:SetFill(nil, (alpha >= 1 or not C.page) and alpha or 0)
+        for i = 1, 9 do p[i]:SetAlpha(C.page and alpha or 0) end
+    end
+    function f:SetPageAlpha(a)
+        if type(a) ~= "number" or a ~= a then a = nil end
+        own = a
+        alpha = PageOpacity(own or (follows and UI().opacity) or 1)
+        ShowAlpha()
+        return alpha
+    end
+    function f:GetPageAlpha() return alpha end
+    function f:FollowPageAlpha() if follows and own == nil then self:SetPageAlpha(nil) end end
     p[1]:SetPoint("TOPLEFT", l, -t)
     p[3]:SetPoint("TOPRIGHT", -r, -t)
     p[7]:SetPoint("BOTTOMLEFT", l, b)
@@ -248,7 +272,6 @@ local function PageBackground(f, l, t, r, b)
         for i = 1, 9 do
             local c, w = cols[(i - 1) % 3 + 1], rows[floor((i - 1) / 3) + 1]
             local tint = C.pageTint
-            p[i]:SetAlpha(C.page and 1 or 0)
             if C.page and UseArt(p[i], C.page, "bg") then
                 Crop(p[i], c[1], w[1], c[2], w[2], 512, 512)
                 p[i]:SetVertexColor(tint and tint[1] or 1, tint and tint[2] or 1, tint and tint[3] or 1)
@@ -256,7 +279,9 @@ local function PageBackground(f, l, t, r, b)
                 p[i]:SetVertexColor(1, 1, 1)
             end
         end
+        ShowAlpha()
     end)
+    f:SetPageAlpha(nil)
 end
 
 -------------------------------------------------------------------------------
@@ -530,6 +555,7 @@ end
 
 local appliedScale, appliedFont
 local function UIScale() return Clamp(tonumber(UI().scale) or 1, 0.6, 1.6) end
+Kit.UIScale = UIScale
 
 -- Aplica o que estiver em ui.* (chamado ao carregar e no sinal OPCAO).
 local function ApplyUI()
@@ -545,6 +571,9 @@ local function ApplyUI()
     if s ~= appliedScale then
         appliedScale = s
         for _, w in ipairs(windows) do w:ApplyScale() end
+    end
+    for _, list in ipairs({ windows, panels }) do
+        for _, f in ipairs(list) do if f.FollowPageAlpha then f:FollowPageAlpha() end end
     end
     local f = FontScale()
     if f ~= appliedFont then
@@ -1432,9 +1461,31 @@ function Kit.Scroll(parent, w, h)
     return f
 end
 
+-- Altura do texto quebrado em linhas numa largura (com a letra escolhida pelo
+-- jogador): pra calcular opts.rowHeight de lista com altura variavel.
+local ruler
+function Kit.TextHeight(text, size, width)
+    if text == nil or text == "" or NS.IsSecret(text) then return 0 end
+    if not ruler then
+        local f = CreateFrame("Frame", nil, UIParent)
+        f:SetSize(10, 10)
+        f:SetPoint("TOPLEFT")                   -- sem ancora o texto nao tem largura pra quebrar
+        f:Hide()
+        ruler = Text(f, 12, "text"):Wrap(100)
+        ruler:SetPoint("TOPLEFT")
+    end
+    ruler:SetFontSize(size or 12)
+    ruler:SetWidth(max(1, width or 100))
+    ruler:SetText(text)
+    return ceil(ruler:GetStringHeight() or 0)
+end
+
 -------------------------------------------------------------------------------
 -- Lista virtual: so existem as linhas que cabem na tela.
+-- opts.rowHeight = numero (rola de linha em linha) ou funcao(item, largura) ->
+-- altura (rola por pixel; a linha cortada na beira continua certa).
 -------------------------------------------------------------------------------
+local ROW_MIN = 12
 local function SortValue(col, item)
     local v
     if col.sortValue then
@@ -1468,6 +1519,9 @@ function Kit.List(parent, opts)
         if c.label then hasHeader = true end
     end
     local HEAD = hasHeader and 24 or 0
+    local heightOf = type(opts.rowHeight) == "function" and opts.rowHeight or nil
+    -- altura variavel: topo e altura de cada item, soma e rolagem, em pixels
+    local tops, heights, total, scroll, viewH = {}, {}, 0, 0, 0
 
     local function RowHeight() return floor((opts.rowHeight or 24) * max(1, FontScale()) + 0.5) end
 
@@ -1487,6 +1541,10 @@ function Kit.List(parent, opts)
     view:SetPoint("TOPLEFT", 0, -HEAD)
     view:SetPoint("BOTTOMRIGHT")
     L.view = view
+    if heightOf then
+        view._scrolls = true                    -- CheckLayout: linha cortada na beira e normal
+        if view.SetClipsChildren then view:SetClipsChildren(true) end
+    end
     local empty = Text(view, 12, "dim", "CENTER")
     empty:SetPoint("LEFT", 16, 0)
     empty:SetPoint("RIGHT", -16, 0)
@@ -1500,7 +1558,12 @@ function Kit.List(parent, opts)
 
     local bar = ScrollBar(L, function(v)
         v = floor(v + 0.5)
-        if v ~= offset then
+        if heightOf then
+            if v ~= scroll then
+                scroll = v
+                L:DrawRows()
+            end
+        elseif v ~= offset then
             offset = v
             L:Refresh()
         end
@@ -1577,7 +1640,7 @@ function Kit.List(parent, opts)
             local s, cell = slots[c.key], row.cells[c.key]
             local pad = c.pad or 0
             cell:ClearAllPoints()
-            cell:SetPoint("LEFT", s.x + pad, 0)
+            if c.top then cell:SetPoint("TOPLEFT", s.x + pad, -c.top) else cell:SetPoint("LEFT", s.x + pad, 0) end
             cell:SetWidth(max(1, s.w - pad))
         end
         for _, p in ipairs(row.placed) do
@@ -1585,7 +1648,12 @@ function Kit.List(parent, opts)
             if s then
                 p.widget:ClearAllPoints()
                 local dx = p.align == "RIGHT" and s.x + s.w or p.align == "CENTER" and s.x + s.w / 2 or s.x
-                p.widget:SetPoint(p.align, row, "LEFT", dx + p.dx, 0)
+                if p.top then
+                    local at = p.align == "RIGHT" and "TOPRIGHT" or p.align == "CENTER" and "TOP" or "TOPLEFT"
+                    p.widget:SetPoint(at, row, "TOPLEFT", dx + p.dx, -p.top)
+                else
+                    p.widget:SetPoint(p.align, row, "LEFT", dx + p.dx, 0)
+                end
             end
         end
     end
@@ -1662,12 +1730,14 @@ function Kit.List(parent, opts)
         line:SetPoint("BOTTOMLEFT") line:SetPoint("BOTTOMRIGHT")
         for _, c in ipairs(columns) do
             local cell = Text(row, c.size or 12, c.color or "text", c.align or "LEFT")
+            if c.wrap then cell:Wrap() end
             fonts[cell].cutOk = true
             row.cells[c.key] = cell
         end
-        -- prende um botao/icone da linha a uma coluna (reposiciona sozinho)
-        function row:Place(widget, key, align, dx)
-            self.placed[#self.placed + 1] = { widget = widget, key = key, align = align or "LEFT", dx = dx or 0 }
+        -- prende um botao/icone da linha a uma coluna (reposiciona sozinho);
+        -- top = distancia do alto da linha (sem ele, no meio)
+        function row:Place(widget, key, align, dx, top)
+            self.placed[#self.placed + 1] = { widget = widget, key = key, align = align or "LEFT", dx = dx or 0, top = top }
         end
         row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         row:SetScript("OnClick", NS.Wrap(function(self, button)
@@ -1711,9 +1781,103 @@ function Kit.List(parent, opts)
         L.innerWidth, L.rowHeight = inner, rowH
     end
 
-    -- Redesenha so as linhas visiveis.
+    local function Fill1(row, item, index)
+        local hot = row.hot and row.item ~= item
+        if hot then Leave(row) end
+        row.item, row.index = item, index
+        for _, c in ipairs(columns) do row.cells[c.key]:SetColor(c.color or "text") end
+        row.mark:SetShown(opts.isSelected ~= nil and select(2, NS.Safe(opts.isSelected, item)) and true or false)
+        row:Show()
+        NS.Safe(opts.draw or DefaultDraw, row, item, index)
+        if hot then Enter(row) end
+    end
+    local function HideFrom(n)
+        for i = n, #L.rows do
+            local row = L.rows[i]
+            row:Hide()
+            row.item, row.index = nil, nil
+        end
+        empty:SetShown(Total() == 0)
+    end
+
+    -- Altura variavel ------------------------------------------------------
+    local function Heights(inner)
+        Columns(inner)
+        local y = 0
+        for i, item in ipairs(L.items) do
+            local ok, v = NS.Safe(heightOf, item, inner)
+            if not ok or type(v) ~= "number" or v ~= v or v == math.huge then v = 24 end
+            v = max(ROW_MIN, floor(v + 0.5))
+            tops[i], heights[i] = y, v
+            y = y + v
+        end
+        total = y
+    end
+    local function MeasureItems()
+        local w, h = L:GetWidth() or 0, L:GetHeight() or 0
+        viewH = max(0, h - HEAD)
+        local inner = max(1, w)
+        Heights(inner)
+        if total > viewH then
+            inner = max(1, w - BAR_W - 4)       -- a barra tira largura: o texto pode quebrar mais
+            Heights(inner)
+        end
+        if inner ~= L.innerWidth or lastFont ~= FontScale() then
+            L.innerWidth, lastFont = inner, FontScale()
+            LayoutHead()
+            for _, row in ipairs(L.rows) do
+                row:SetWidth(inner)
+                LayoutRow(row)
+            end
+        end
+    end
+    -- primeiro item que aparece na rolagem atual (busca binaria)
+    local function FirstAt(y)
+        local lo, hi = 1, Total()
+        while lo < hi do
+            local mid = floor((lo + hi) / 2)
+            if tops[mid] + heights[mid] > y then hi = mid else lo = mid + 1 end
+        end
+        return lo
+    end
+    -- so desenha: a rolagem nao precisa medir de novo
+    function L:DrawRows()
+        scroll = Clamp(scroll, 0, max(0, total - viewH))
+        local n, i = 0, FirstAt(scroll)
+        offset = i - 1
+        while i <= Total() and tops[i] - scroll < viewH do
+            n = n + 1
+            local row = self.rows[n]
+            if not row then
+                row = NewRow(n)
+                row:SetWidth(self.innerWidth)
+                LayoutRow(row)
+            end
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, scroll - tops[i])
+            row:SetSize(self.innerWidth, heights[i])
+            row.stripe:SetShown(i % 2 == 0)
+            Fill1(row, self.items[i], i)
+            i = i + 1
+        end
+        visible = n
+        HideFrom(n + 1)
+        bar:Update(max(0, total - viewH), total > 0 and viewH / total or 1, scroll)
+    end
+    -- largura util de uma coluna agora (serve dentro de rowHeight)
+    function L:ColumnWidth(key)
+        local s, c = slots[key], byKey[key]
+        return s and max(1, s.w - (c.pad or 0)) or 0
+    end
+
+    -- Redesenha so as linhas visiveis (e mede de novo, se a altura varia).
     function L:Refresh()
         if (self:GetWidth() or 0) < 20 then return end
+        if heightOf then
+            MeasureItems()
+            self:DrawRows()
+            return
+        end
         Measure()
         offset = Clamp(offset, 0, MaxOffset())
         local n = min(visible, Total() - offset)
@@ -1725,25 +1889,9 @@ function Kit.List(parent, opts)
                 row:SetSize(self.innerWidth, self.rowHeight)
                 LayoutRow(row)
             end
-            local item = self.items[offset + i]
-            local hot = row.hot and row.item ~= item
-            if hot then Leave(row) end
-            row.item, row.index = item, offset + i
-            for _, c in ipairs(columns) do
-                local cell = row.cells[c.key]
-                cell:SetColor(c.color or "text")
-            end
-            row.mark:SetShown(opts.isSelected ~= nil and select(2, NS.Safe(opts.isSelected, item)) and true or false)
-            row:Show()
-            NS.Safe(opts.draw or DefaultDraw, row, item, offset + i)
-            if hot then Enter(row) end
+            Fill1(row, self.items[offset + i], offset + i)
         end
-        for i = n + 1, #self.rows do
-            local row = self.rows[i]
-            row:Hide()
-            row.item, row.index = nil, nil
-        end
-        empty:SetShown(Total() == 0)
+        HideFrom(n + 1)
         bar:Update(MaxOffset(), Total() > 0 and visible / Total() or 1, offset)
     end
 
@@ -1785,12 +1933,22 @@ function Kit.List(parent, opts)
         else
             ApplySort()
         end
-        offset = 0
+        offset, scroll = 0, 0
         self:Refresh()
     end
     function L:GetSort() return sortKey, sortDesc end
     function L:ScrollTo(index)
         index = Clamp(floor(tonumber(index) or 1), 1, max(1, Total()))
+        if heightOf then
+            local y, h = tops[index], heights[index]
+            if y then
+                -- item mais alto que a lista: mostra o comeco dele
+                if y < scroll or h >= viewH then scroll = y
+                elseif y + h > scroll + viewH then scroll = y + h - viewH end
+            end
+            self:Refresh()
+            return
+        end
         if index <= offset then offset = index - 1
         elseif index > offset + visible then offset = index - visible end
         self:Refresh()
@@ -1801,6 +1959,12 @@ function Kit.List(parent, opts)
 
     L:EnableMouseWheel(true)
     L:SetScript("OnMouseWheel", NS.Wrap(function(_, d)
+        if heightOf then
+            local at = scroll
+            scroll = Clamp(scroll - d * 60, 0, max(0, total - viewH))
+            if scroll ~= at then L:DrawRows() end
+            return
+        end
         local to = Clamp(offset - d * 3, 0, MaxOffset())
         if to ~= offset then
             offset = to
@@ -2013,6 +2177,30 @@ local function Refreshable(f)
     f:HookScript("OnShow", NS.Wrap(function(self) self:Refresh() end))
 end
 
+-- Posicao em ui.pos[chave], em unidades de tela (trocar o tamanho nao tira o
+-- quadro do lugar). Salvo torto (tipo errado, NaN, longe demais) = padrao.
+local POINTS = { TOPLEFT = 1, TOP = 1, TOPRIGHT = 1, LEFT = 1, CENTER = 1, RIGHT = 1, BOTTOMLEFT = 1, BOTTOM = 1, BOTTOMRIGHT = 1 }
+local function Offset(v) return type(v) == "number" and v == v and abs(v) < 20000 end
+
+function Kit.SavePosition(f, key)
+    local p, _, rp, x, y = f:GetPoint(1)
+    if not p then return end
+    local s = f._scale or 1
+    UI().pos[key] = { p = p, rp = rp or p, x = floor((x or 0) * s + 0.5), y = floor((y or 0) * s + 0.5) }
+end
+
+-- p, x, y = lugar de fabrica
+function Kit.RestorePosition(f, key, p, x, y)
+    local s, saved = f._scale or 1, UI().pos[key]
+    f:ClearAllPoints()
+    if type(saved) == "table" and POINTS[saved.p or 0] and POINTS[saved.rp or 0] and Offset(saved.x) and Offset(saved.y) then
+        f:SetPoint(saved.p, UIParent, saved.rp, saved.x / s, saved.y / s)
+    else
+        p = POINTS[p or 0] and p or "CENTER"
+        f:SetPoint(p, UIParent, p, (x or 0) / s, (y or 0) / s)
+    end
+end
+
 -- Quadro que ganhou botao seguro dentro nao abre, fecha nem anda em combate.
 local function Blocked(f) return NS.InCombat() and f:IsProtected() == true end
 
@@ -2027,9 +2215,16 @@ end
 local HEADER = 40
 
 local function WoodFrame(win, medal, icon)
-    local under = Fill(win, "wood", 1, "BACKGROUND", -8)
-    under:SetAllPoints()
-    PageBackground(win, 18, 38, 18, 17)
+    -- madeira so embaixo da moldura: atras da pagina fica vazio, pra
+    -- SetPageAlpha mostrar o jogo
+    for _, side in ipairs({ { "TOPLEFT", "TOPRIGHT", nil, 40 }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, 19 },
+        { "TOPLEFT", "BOTTOMLEFT", 20 }, { "TOPRIGHT", "BOTTOMRIGHT", 20 } }) do
+        local under = Fill(win, "wood", 1, "BACKGROUND", -8)
+        under:SetPoint(side[1])
+        under:SetPoint(side[2])
+        if side[3] then under:SetWidth(side[3]) else under:SetHeight(side[4]) end
+    end
+    PageBackground(win, 18, 38, 18, 17, nil, true)
     -- lados: voluta em cima e embaixo, meio liso que estica
     for _, side in ipairs({ "LEFT", "RIGHT" }) do
         local flip = side == "LEFT"
@@ -2114,7 +2309,8 @@ end
 
 -- opts: escClose, strata, icon (textura do medalhao), medal = false (janela
 -- pequena, sem medalhao), noFooter, x, y,
--- resizable = { minW, minH, maxW, maxH, onSize } (Kit.Resizable, do KitExtra).
+-- resizable = { minW, minH, maxW, maxH, onSize } (Kit.Resizable, do KitExtra),
+-- headerRows = n (SetHeaderRows).
 function Kit.Window(name, title, w, h, opts)
     opts = opts or {}
     if type(name) == "string" and not name:find("^Encantador") then name = "Encantador" .. name end
@@ -2163,22 +2359,15 @@ function Kit.Window(name, title, w, h, opts)
     drag:EnableMouse(true)
     drag:RegisterForDrag("LeftButton")
     local moving
-    -- guarda em unidades de tela, pra trocar o tamanho nao tirar a janela do lugar
-    local function Save()
-        local p, _, rp, x, y = win:GetPoint(1)
-        if not p then return end
-        local s = win._scale or 1
-        UI().pos[win.key or "?"] = { p = p, rp = rp or p, x = floor((x or 0) * s + 0.5), y = floor((y or 0) * s + 0.5) }
-    end
     local function Stop()
         if not moving then return end
         moving = false
         win:StopMovingOrSizing()
         if win.SetUserPlaced then pcall(win.SetUserPlaced, win, false) end
-        Save()
+        Kit.SavePosition(win, win.key or "?")
     end
     drag:SetScript("OnDragStart", NS.Wrap(function()
-        if Blocked(win) then return end
+        if UI().locked == true or Blocked(win) then return end
         moving = true
         win:StartMoving()
     end))
@@ -2190,17 +2379,7 @@ function Kit.Window(name, title, w, h, opts)
         elseif IsShiftKeyDown() then Kit.SetFontScale(FontScale() + d * 0.05) end
     end))
 
-    local POINTS = { TOPLEFT = 1, TOP = 1, TOPRIGHT = 1, LEFT = 1, CENTER = 1, RIGHT = 1, BOTTOMLEFT = 1, BOTTOM = 1, BOTTOMRIGHT = 1 }
-    function win:RestorePosition()
-        local s = self._scale or 1
-        local p = UI().pos[self.key or "?"]
-        self:ClearAllPoints()
-        if type(p) == "table" and POINTS[p.p] and POINTS[p.rp] and type(p.x) == "number" and type(p.y) == "number" then
-            self:SetPoint(p.p, UIParent, p.rp, p.x / s, p.y / s)
-        else
-            self:SetPoint("CENTER", UIParent, "CENTER", (opts.x or 0) / s, (opts.y or 0) / s)
-        end
-    end
+    function win:RestorePosition() Kit.RestorePosition(self, self.key or "?", "CENTER", opts.x, opts.y) end
     function win:ResetPosition()
         UI().pos[self.key or "?"] = nil
         if not Blocked(self) then self:RestorePosition() end
@@ -2276,6 +2455,48 @@ function Kit.Window(name, title, w, h, opts)
     win.body._bounds = true
     win.bodyWidth = (w or 640) - 72
     win.bodyHeight = (h or 480) - (medal and 66 or 54) - (opts.noFooter and 32 or 48)
+    win.headHeight, win.hasMedal = HEADER, medal
+
+    -- n linhas de controles entre a moldura e o corpo (0 a 3), que continuam
+    -- na tela quando a janela e minimizada. win.header2.rows[i] = uma linha de
+    -- 26 px de altura. Chamar ao montar a janela.
+    function win:SetHeaderRows(n)
+        n = Clamp(floor(tonumber(n) or 0), 0, 3)
+        if Blocked(self) then return self.header2 end
+        local h2 = self.header2
+        if not h2 then
+            h2 = CreateFrame("Frame", nil, self)
+            h2:SetFrameLevel((drag:GetFrameLevel() or 1) + 2)
+            h2:SetPoint("TOPLEFT", medal and 76 or 36, -50)
+            h2:SetPoint("TOPRIGHT", -36, -50)
+            h2._bounds = true
+            h2.rows = {}
+            self.header2 = h2
+        end
+        for i = 1, n do
+            local row = h2.rows[i]
+            if not row then
+                row = CreateFrame("Frame", nil, h2)
+                row:SetPoint("TOPLEFT", 0, -(i - 1) * 28)
+                row:SetPoint("TOPRIGHT", 0, -(i - 1) * 28)
+                row:SetHeight(26)
+                h2.rows[i] = row
+            end
+            row:Show()
+        end
+        for i = n + 1, #h2.rows do h2.rows[i]:Hide() end
+        h2:SetHeight(max(1, n * 28 - 2))
+        h2:SetShown(n > 0)
+        self.headerRows = n
+        self.headHeight = n > 0 and 54 + 28 * n or HEADER
+        local top = n > 0 and 56 + 28 * n or (medal and 66 or 54)
+        self.body:ClearAllPoints()
+        self.body:SetPoint("TOPLEFT", 36, -top)
+        self.body:SetPoint("BOTTOMRIGHT", -36, opts.noFooter and 32 or 48)
+        self.bodyHeight = (h or 480) - top - (opts.noFooter and 32 or 48)
+        if self.minimized then self:SetHeight(self.headHeight) end
+        return h2
+    end
 
     win:HookScript("OnSizeChanged", NS.Wrap(Top))
     win:HookScript("OnHide", NS.Wrap(ClosePopup))
@@ -2284,6 +2505,7 @@ function Kit.Window(name, title, w, h, opts)
     if opts.escClose and name and UISpecialFrames then table.insert(UISpecialFrames, name) end
     windows[#windows + 1] = win
     win:ApplyScale()
+    if opts.headerRows then win:SetHeaderRows(opts.headerRows) end
     local rs = opts.resizable
     if type(rs) == "table" and Kit.Resizable then
         Kit.Resizable(win, win.key, rs[1], rs[2], rs[3], rs[4], rs[5])
@@ -2292,21 +2514,30 @@ function Kit.Window(name, title, w, h, opts)
 end
 
 -- Painel de pagina pra embutir (aba da casa de leiloes). w/h nil = a tela ancora.
-function Kit.Panel(parent, w, h)
+-- opts: small = cartao pequeno (beira fina, margem 12, sem rodape; minimo 48 px),
+-- bare = sem fundo nem margem (so agrupa), follow = segue ui.opacity.
+function Kit.Panel(parent, w, h, opts)
+    opts = opts or {}
+    local small, bare = opts.small, opts.bare
     local f = CreateFrame("Frame", nil, parent)
     if w and h then f:SetSize(w, h) end
-    f:EnableMouse(true)
+    f:EnableMouse(not bare)
     Refreshable(f)
-    PageBackground(f, 2, 2, 2, 2)
-    Edges(f, "wood", 1, 2)
-    Edges(f, "metal", 0.9, 1, "BORDER", 2)
+    if not bare then
+        PageBackground(f, 2, 2, 2, 2, small and 20 or nil, opts.follow)
+        Edges(f, "wood", 1, 2)
+        Edges(f, "metal", 0.9, 1, "BORDER", 2)
+    end
     f.footer = Text(f, 11, "dim")
     f.footer:SetPoint("BOTTOMLEFT", 26, 17)
     f.footer:SetPoint("BOTTOMRIGHT", -26, 17)
     f.footer:Shrink(0.85)
+    f.footer:SetShown(not small and not bare)
     f.body = CreateFrame("Frame", nil, f)
-    f.body:SetPoint("TOPLEFT", 20, -16)
-    f.body:SetPoint("BOTTOMRIGHT", -20, 36)
+    local side, top, bottom = 20, 16, 36
+    if bare then side, top, bottom = 0, 0, 0 elseif small then side, top, bottom = 12, 11, 11 end
+    f.body:SetPoint("TOPLEFT", side, -top)
+    f.body:SetPoint("BOTTOMRIGHT", -side, bottom)
     f.body._bounds = true
     panels[#panels + 1] = f
     return f
@@ -2688,7 +2919,7 @@ function Kit.CheckLayout(frame)
     local function Path(f)
         local parts, guard = {}, 0
         while f and f ~= UIParent and guard < 6 do
-            local n = f:GetName()
+            local n = f:GetName() or f._path
             parts[#parts + 1] = n or "-"
             if n then break end
             f, guard = f:GetParent(), guard + 1
@@ -2705,7 +2936,7 @@ function Kit.CheckLayout(frame)
         local scale = f:GetEffectiveScale()
         local pl, pr, pt, pb = Rect(f)
         local own = pl and { pl, pr, pt, pb } or nil
-        if f:GetObjectType() == "ScrollFrame" then box = nil end   -- o que rola pode sobrar
+        if f:GetObjectType() == "ScrollFrame" or f._scrolls then box = nil end   -- o que rola pode sobrar
         if f._bounds and own then own[5] = scale box = own end
         if box and box[5] ~= scale then box = nil end
         local texts = {}
@@ -2764,7 +2995,7 @@ NS.Slash("layout", function()
             if f:IsVisible() then
                 for _, p in ipairs(Kit.CheckLayout(f)) do
                     n = n + 1
-                    print("  " .. p)
+                    NS.Write("  " .. p)
                 end
             end
         end

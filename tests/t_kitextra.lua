@@ -40,7 +40,7 @@ for k, v in pairs(NS.Kit) do before[k] = v end
 assert(loadfile(base .. "UI/KitExtra.lua"))("Encantador", NS)
 local Kit = NS.Kit
 for k, v in pairs(before) do eq(Kit[k], v, "KitExtra nao redefine " .. k) end
-for _, k in ipairs({ "Ask", "Menu", "CopyBox", "KeyBox", "Chips", "Suggest", "Swatch", "Splitter", "Resizable", "Minimize", "ProxyEscape", "Queue", "ResetAll", "Groups" }) do
+for _, k in ipairs({ "Ask", "Menu", "CopyBox", "KeyBox", "Chips", "Suggest", "Swatch", "Splitter", "Resizable", "Minimize", "ProxyEscape", "Queue", "ResetAll", "Groups", "Float", "Away" }) do
     eq(type(Kit[k]), "function", "existe Kit." .. k)
 end
 T.fire("ADDON_LOADED", "Encantador") T.fire("PLAYER_LOGIN")
@@ -321,6 +321,58 @@ flat = Kit.Groups({ a1, r1 }, { { key = "r", label = "R", folded = true }, { key
 eq(flat[1].folded, true, "dobrado: so o titulo") eq(flat[2].header, "T", "o proximo vem logo") eq(flat[3], a1, "test") eq(flat[4].count, 0, "always mostra vazio")
 eq(#Kit.Groups(nil, nil), 0, "nada") eq(#Kit.Groups("x", { { label = "a" } }), 0, "lixo")
 local list = Kit.List(host, { columns = { { key = "n", flex = true } }, draw = function(row, it) row.cells.n:SetText(it.header or it.n) end }) list:SetItems(flat) eq(list.rows[2].cells.n:GetText(), "T", "serve na lista")
+
+-------------------------------------------------------------------------------
+-- Float
+-------------------------------------------------------------------------------
+for i, junk in ipairs({ "x", { p = "TOP", rp = "TOP", x = 0 / 0, y = 0 }, { p = 5, rp = "TOP", x = 1, y = 1 }, { x = "a" } }) do
+    NS.DB().ui.pos["torto" .. i] = junk
+    local realPoint
+    local fj = Kit.Float("torto" .. i, 200, 80, { point = { "TOPRIGHT", -10, -20 } }) rawset(fj, "SetPoint", function(_, p, _, _, x) realPoint = { p, x } end) fj:RestorePosition()
+    eq(realPoint[1], "TOPRIGHT", "posicao torta " .. i .. ": lugar de fabrica") eq(realPoint[2], -10, "x de fabrica")
+end
+local fl = Kit.Float("GoldHour", 190, 90, { title = "Ouro por hora", close = true })
+eq(fl:IsShown(), false, "nasce escondido") eq(Kit.Float("GoldHour"), fl, "mesmo nome: o mesmo") ok(fl.body and fl.title, "corpo e titulo")
+fl:Toggle() eq(fl:IsShown(), true, "abre") fl.close:Click() eq(fl:IsShown(), false, "x fecha") fl:Open()
+local fp, mv = nil, 0 rawset(fl, "SetPoint", function(_, p, _, rp, x, y) fp = { p, rp, x, y } end) rawset(fl, "StartMoving", function() mv = mv + 1 end)
+rawset(fl, "GetLeft", function() return 300 end) rawset(fl, "GetTop", function() return 500 end) rawset(fl, "GetPoint", function() return "TOPLEFT", UIParent, "BOTTOMLEFT", 300, 500 end)
+run(fl, "OnDragStart") run(fl, "OnDragStop") eq(mv, 1, "arrasta") eq(NS.DB().ui.pos.GoldHour.x, 300, "salva em ui.pos[nome]") eq(fp[1], "TOPLEFT", "preso pelo alto: crescer desce")
+NS.DB().ui.locked = true run(fl, "OnDragStart") eq(mv, 1, "cadeado") NS.DB().ui.locked = nil
+T.combat = true run(fl, "OnDragStart") run(fl, "OnDragStop") eq(mv, 2, "em combate anda") fl:Close() eq(fl:IsShown(), false, "fecha") fl:Open() eq(fl:IsShown(), true, "e abre") T.combat = false
+Kit.SetScale(0.8) eq(fp[3], 375, "tamanho menor: mesmo lugar na tela") Kit.SetScale(1)
+run(fl, "OnDragStart") fl:Hide() local stopped = 0 rawset(fl, "StopMovingOrSizing", function() stopped = stopped + 1 end) run(fl, "OnDragStop") eq(stopped, 0, "sumiu arrastando: ja soltou")
+Kit.ResetAll() eq(NS.DB().ui.pos.GoldHour, nil, "ResetAll limpa") eq(fp[1], "TOP", "e volta ao lugar de fabrica")
+local pile = Kit.Float("Popup", 340, 200, { bare = true, point = { "TOP", 0, -100 } }) local card = pile:AddHandle(Kit.Panel(pile.body, 340, 90, { small = true })) local pm = 0 rawset(pile, "StartMoving", function() pm = pm + 1 end) pile:Open() run(card, "OnDragStart") run(card, "OnDragStop") eq(pm, 1, "cartao arrasta a pilha")
+rawset(pile, "IsProtected", function() return true end) pile:Hide() pile:Open() eq(#T.errors, 1, "botao seguro dentro: avisa quem fez") pile:Hide() pile:Open() eq(#T.errors, 1, "uma vez") T.errors, NS.errors = {}, {} rawset(pile, "IsProtected", nil)
+NS.DB().ui.opacity = 0.6 NS.Emit("OPCAO", "ui", "opacity") eq(fl:GetPageAlpha(), 0.6, "segue a opacidade") NS.DB().ui.opacity = nil NS.Emit("OPCAO", "ui", "opacity")
+
+-------------------------------------------------------------------------------
+-- Away
+-------------------------------------------------------------------------------
+local aw = Kit.Window("Longe", "x", 500, 400) local alpha = 1 rawset(aw, "SetAlpha", function(_, a) alpha = a end)
+local over = false rawset(aw, "IsMouseOver", function() return over end)
+local A = Kit.Away(aw) eq(Kit.Away(aw), A, "uma vez por janela")
+Kit.CloseMenus() aw:Open() eq(A:IsRunning(), false, "opcao desligada: sem relogio") T.advance(1) eq(alpha, 1, "nem esmaece")
+NS.DB().ui.awayOn, NS.DB().ui.away = true, 0.3 NS.Emit("OPCAO", "ui", "awayOn") eq(A:IsRunning(), true, "ligou") T.advance(0.3) ok(alpha < 1 and alpha >= 0.3, "vai aos poucos") T.advance(0.5) T.near(alpha, 0.3, 0.001, "mouse longe")
+over = true T.advance(0.6) eq(alpha, 1, "mouse em cima volta") over = false T.advance(0.6) T.near(alpha, 0.3, 0.001, "saiu")
+local box2 = Kit.EditBox(aw.body, 100, 24) rawset(box2, "GetParent", function() return aw.body end) rawset(aw.body, "GetParent", function() return aw end)
+GetCurrentKeyBoardFocus = function() return box2 end T.advance(0.6) eq(alpha, 1, "escrevendo numa caixa dela: nao esmaece") GetCurrentKeyBoardFocus = function() return box end T.advance(0.6) T.near(alpha, 0.3, 0.001, "caixa de outra janela nao conta") GetCurrentKeyBoardFocus = nil
+Kit.Menu(b, rows()) T.advance(0.6) eq(alpha, 1, "menu aberto") Kit.CloseMenus() T.advance(0.6)
+padOn = true T.advance(0.6) eq(alpha, 1, "com controle nao") padOn = false NS.Emit("OPCAO", "ui", "awayOn") T.advance(0.6) T.near(alpha, 0.3, 0.001, "sem controle volta")
+aw:Close() eq(A:IsRunning(), false, "escondida: sem relogio") eq(alpha, 1, "e inteira") aw:Open() eq(A:IsRunning(), true, "abriu: volta")
+for _, junk in ipairs({ 0 / 0, "x", {}, -3 }) do NS.DB().ui.away = junk T.advance(0.8) ok(alpha >= 0.099 and alpha <= 1, "valor torto contido") end
+NS.DB().ui.opacity, NS.DB().ui.away = 0.6, 0.8 T.advance(0.8) eq(alpha, 1, "acima da opacidade normal: nao mexe") NS.DB().ui.opacity = nil
+NS.DB().ui.awayOn = false NS.Emit("OPCAO", "ui", "awayOn") eq(alpha, 1, "desligou: inteira na hora") eq(A:IsRunning(), false, "sem relogio") NS.DB().ui.awayOn, NS.DB().ui.away = nil, nil
+local onNow = true local other2 = Kit.Window("Longe2", "x", 300, 200) local A2 = Kit.Away(other2, function() return onNow end, function() return 0.5 end) other2:Open() eq(A2:IsRunning(), true, "funcoes proprias") onNow = false A2:Sync() eq(A2:IsRunning(), false, "Sync") other2:Close() aw:Close()
+
+-------------------------------------------------------------------------------
+-- linhas do cabecalho sobrevivem a minimizar
+-------------------------------------------------------------------------------
+local hw = Kit.Window("Cab", "x", 700, 500, { headerRows = 1 }) local ring = piece("TOPLEFT", "TOPLEFT", 68)
+rawset(hw, "GetRegions", function() return hw.title, hw.footer, hw.icon, strip, page, ring end) local iconMoved = 0 rawset(hw.icon, "SetSize", function() iconMoved = iconMoved + 1 end)
+Kit.Minimize(hw, true) eq(hw:GetHeight(), 82, "faixa + linha") eq(hw.header2:IsShown(), true, "linha fica") eq(hw.body:IsShown(), false, "corpo some") eq(ring:IsShown(), true, "medalhao cabe") eq(iconMoved, 0, "icone nao sai do lugar") eq(hw._miniBack[3]:IsShown(), true, "fundo da linha")
+Kit.SetTheme("noite") Kit.SetFontScale(1.6) NS.RunSlash("lang en") NS.RunSlash("lang pt") Kit.SetFontScale(1) Kit.SetTheme("livro") eq(hw:GetHeight(), 82, "tema, letra e idioma nao mexem")
+Kit.Minimize(hw, false) eq(hw:GetHeight(), 500, "volta") eq(hw._miniBack[3]:IsShown(), false, "fundo some") eq(hw.footer:IsShown(), true, "rodape") Kit.Minimize(hw, true) hw:SetHeaderRows(2) eq(hw:GetHeight(), 110, "mudar as linhas minimizada") Kit.Minimize(hw, false) T.advance(6)
 
 -------------------------------------------------------------------------------
 -- tema, idioma e letra com tudo criado; cores do jogador

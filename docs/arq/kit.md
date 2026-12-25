@@ -44,10 +44,17 @@ emite `NS.Emit("OPCAO", "ui", chave)` e o Kit aplica.
 Ctrl + roda no titulo = tamanho; Shift + roda = letra.
 - `opts`: `escClose`, `strata` ("MEDIUM"), `icon` (textura do medalhao), `medal = false` (janela pequena, ate
   uns 400 px), `noFooter`, `x`, `y` (posicao inicial a partir do centro), `resizable = { minW, minH, maxW, maxH,
-  onSize }` (chama `Kit.Resizable`).
+  onSize }` (chama `Kit.Resizable`), `headerRows = n`.
 - Campos: `body`, `footer` (texto), `title`, `close`, `bodyWidth`, `bodyHeight` (medidas iniciais).
 - Metodos: `SetTitle(t)`, `OnShowRefresh(fn)` (ao abrir, e se tema/idioma/letra mudar com ela aberta),
-  `Refresh()`, `Open()`, `Close()`, `Toggle()`, `ResetPosition()`, `AddHeaderButton(icon, tip, onClick)`.
+  `Refresh()`, `Open()`, `Close()`, `Toggle()`, `ResetPosition()`, `AddHeaderButton(icon, tip, onClick)`,
+  `SetHeaderRows(n)`, `SetPageAlpha(a)`.
+- **Cabecalho com controles**: `SetHeaderRows(n)` (0 a 3; na montagem) abre `n` linhas de 26 px entre a moldura e o
+  `body` e devolve `win.header2`; ponha os controles em `win.header2.rows[i]`. Elas continuam na tela quando a
+  janela e minimizada. O `body` desce sozinho.
+- **Opacidade**: `SetPageAlpha(a)` (0.5 a 1) mexe so na pagina, nunca em letra nem moldura. Sem chamar, a janela
+  segue `ui.opacity`; `nil` volta a seguir.
+- `ui.locked = true` trava arrastar (Window e Float) e redimensionar.
 
 ```lua
 local win = Kit.Window("Main", "Encantador", 860, 600, { escClose = true })
@@ -56,8 +63,17 @@ win:OnShowRefresh(function(self) self.footer:SetText("Mercador: dado de 6 h") en
 win:Open()
 ```
 
-`Kit.Panel(parent, w, h)`: a pagina sem a madeira, pra aba da casa de leiloes. `w, h` nil = ancore voce.
-Campos `body`, `footer`; metodos `OnShowRefresh`, `Refresh`.
+```lua
+local cab = Kit.Window("Cabecalho", "Com controles", 700, 400, { headerRows = 1 })
+local controles = Kit.Flow(cab.header2.rows[1], 560)
+controles:SetPoint("TOPLEFT")
+controles:Add(Kit.Button(controles, "Anunciar", nil, 24, function() end))
+cab:SetPageAlpha(0.8)
+```
+
+`Kit.Panel(parent, w, h, opts)`: a pagina sem a madeira, pra aba da casa de leiloes. `w, h` nil = ancore voce.
+Campos `body`, `footer`; metodos `OnShowRefresh`, `Refresh`, `SetPageAlpha`. `opts`: `small` (cartao: beira fina,
+margem 12, sem rodape, minimo 48 px), `bare` (sem fundo: so agrupa), `follow` (segue `ui.opacity`).
 
 ```lua
 local panel = Kit.Panel(UIParent)
@@ -123,7 +139,8 @@ nome:SetText("Essência Astral Maior")
 nome:Fit(140)
 ```
 
-`Kit.TextWidth(fs)` = largura do texto inteiro. `Kit.Fill(parent, cor, alpha, layer)` = textura de cor;
+`Kit.TextWidth(fs)` = largura do texto inteiro. `Kit.TextHeight(texto, tamanho, largura)` = altura dele quebrado em
+linhas, ja com a letra do jogador (`""` = 0). `Kit.Fill(parent, cor, alpha, layer)` = textura de cor;
 `t:SetFill(cor, alpha)` troca. `Kit.Edges(frame, cor, alpha, espessura)` = contorno.
 
 ```lua
@@ -219,6 +236,12 @@ preco:SetValue(cfg.min)
   `onSort(key, desc)`, `width`, `height`.
 - Metodos: `SetItems(lista)` (copia: mudou a lista, chame de novo; mantem a rolagem), `Refresh()`,
   `SetSort(key, desc)`, `GetSort()`, `ScrollTo(i)`, `SetEmpty(t)`, `GetItems()`, `VisibleRows()`.
+- **Altura variavel**: `rowHeight = function(item, largura) -> altura` (minimo 12). A lista rola por pixel, corta a
+  linha na beira e mede de novo em `SetItems`, `Refresh`, tamanho, letra e idioma; rolar nao mede. Calcule com
+  `Kit.TextHeight`, nunca com numero fixo de linhas. Colunas ganham `top = y` (distancia do alto, em vez do meio) e
+  `wrap = true`; `row:Place(widget, key, align, dx, top)`; `list:ColumnWidth(key)`. O resto do cartao se cria em
+  `makeRow` e se ajusta em `draw`, com `row:GetWidth()`. Ate uns milhares de itens a funcao pode ser simples; ela
+  roda para todos.
 - **Ordem**: sem `onSort` a lista ordena por `item[key]` (sem valor vai pro fim); com `onSort`, a tela
   ordena e chama `SetItems`.
 - Linha: `row.item`, `row.index`, `row.cells[key]` (textos; cor volta ao padrao a cada desenho).
@@ -250,6 +273,27 @@ list:ClearAllPoints()
 list:SetPoint("TOPLEFT", 0, -70)
 list:SetPoint("BOTTOMRIGHT", -262, 210)
 list:SetItems({ { id = 8183, name = "Arco de Precisão", profit = 5200, count = 1 } })
+```
+
+Cartoes com a mensagem inteira:
+
+```lua
+local titulo = function() return Kit.TextHeight("A", 13, 100) end
+local pedidos = Kit.List(cab.body, {
+    columns = { { key = "who", flex = true, top = 7, size = 13, color = "gold" }, { key = "age", width = 60, align = "RIGHT", top = 8 } },
+    rowHeight = function(item, w) return 7 + titulo() + 4 + Kit.TextHeight(item.msg, 12, w - 16) + 8 end,
+    makeRow = function(row) row.msg = Kit.Text(row, 12, "text"):Wrap() end,
+    draw = function(row, item)
+        row.cells.who:SetText(item.who)
+        row.cells.age:SetText(item.age)
+        row.msg:ClearAllPoints()
+        row.msg:SetPoint("TOPLEFT", 8, -(11 + titulo()))
+        row.msg:SetWidth(row:GetWidth() - 16)
+        row.msg:SetText(item.msg)
+    end,
+})
+pedidos:SetAllPoints()
+pedidos:SetItems({ { who = "Ana Maria", age = "40 s", msg = "lf ench stam bracer and crusader, have mats, pst" } })
 ```
 
 ## Item, dica, estado, avisos
@@ -422,7 +466,7 @@ barra:SetPoint("BOTTOMRIGHT", sec, "BOTTOMLEFT", -2, 0)
 maximo a cada 0,05 s. Tamanho salvo torto ou maior que a tela e contido. Nao funciona minimizada, com `ui.locked`
 nem em combate (janela protegida).
 `Kit.Minimize(win, on)`: so a faixa do titulo, canto de cima a esquerda parado; `win.minimized`. Some tudo que
-estiver em `win.body`; os botoes de `AddHeaderButton` ficam. Salva `ui.minimized` so para a janela `"Main"` (ela
+estiver em `win.body`; os botoes de `AddHeaderButton` e as linhas de `SetHeaderRows` ficam. Salva `ui.minimized` so para a janela `"Main"` (ela
 chama `Kit.Minimize(win, NS.DB().ui.minimized)` ao abrir). Devolve `false` se o combate impediu.
 
 ```lua
@@ -443,8 +487,48 @@ win:HookScript("OnHide", function() esc:Sync() end)
 esc:Sync()
 ```
 
-`Kit.ResetAll()`: lugar, tamanho, escala e minimizado de todas as janelas do Kit; a protegida espera o combate
-acabar. Larguras de coluna e outras dobras sao da tela dona delas.
+`Kit.Float(name, w, h, opts)`: quadro pequeno arrastavel, com o lugar em `ui.pos[name]` (o nome como veio, sem
+prefixo). `opts`: `title`, `close = true`, `point = { "TOP", x, y }` (lugar de fabrica), `strata`, `bare = true` (sem
+fundo: carrega uma pilha de cartoes). Campos `body`, `title`; metodos `Open/Close/Toggle`, `SetTitle`,
+`OnShowRefresh`, `ResetPosition`, `AddHandle(quadro)` (outro quadro que tambem arrasta o conjunto), `SetPageAlpha`.
+Fica preso pelo alto: mudar a altura cresce pra baixo. **Nunca por botao seguro dentro** (ele abre, fecha e anda em
+combate): o Kit registra um erro se houver.
+
+```lua
+local ouro = Kit.Float("GoldHour", 230, 110, { title = "Ouro por hora", close = true, point = { "TOPRIGHT", -200, -20 } })
+Kit.Text(ouro.body, 16, "gold"):SetPoint("TOPLEFT")
+ouro:Open()
+local pilha = Kit.Float("Popup", 340, 220, { bare = true, point = { "TOP", 0, -120 } })
+local cartoes = Kit.Stack(pilha.body, 6)
+cartoes:Add(pilha:AddHandle(Kit.Panel(pilha.body, 340, 100, { small = true })))
+```
+
+`Kit.Away(win, getOn, getAlpha)`: a janela esmaece com o mouse longe. Sem as funcoes usa `ui.awayOn` e `ui.away`
+(0.1 a 1; so vale abaixo da opacidade normal). Sem relogio com a opcao desligada ou a janela escondida. Fica inteira
+enquanto se escreve numa caixa dela, com menu aberto, redimensionando e com controle. Reage ao sinal `OPCAO`; com funcoes
+proprias, chame `:Sync()` do que ela devolve.
+
+```lua
+Kit.Away(win)
+```
+
+**Botao seguro com a cara do Kit**: o seguro e invisivel e fica por cima de um `Kit.Button` sem mouse.
+
+```lua
+local seguro = CreateFrame("Button", nil, win.body, "SecureActionButtonTemplate")
+seguro:SetSize(150, 26)
+seguro:SetPoint("BOTTOMLEFT", 320, 40)
+local pele = Kit.Button(win.body, "Desencantar", 150, 26, nil, nil, "primary")
+pele:SetPoint("BOTTOMLEFT", 320, 40)
+pele:EnableMouse(false)
+seguro:SetFrameLevel(pele:GetFrameLevel() + 1)
+Kit.Tooltip(seguro, "Desencantar", "Um clique, um item.")
+seguro:HookScript("OnEnter", function() pele.hot = true pele:Skin() end)
+seguro:HookScript("OnLeave", function() pele.hot = false pele:Skin() end)
+```
+
+`Kit.ResetAll()`: lugar, tamanho, escala e minimizado de todas as janelas do Kit e lugar dos Floats; a protegida espera
+o combate acabar. Larguras de coluna e outras dobras sao da tela dona delas.
 
 ```lua
 Kit.ResetAll()
