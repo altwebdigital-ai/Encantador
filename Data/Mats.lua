@@ -1,94 +1,119 @@
 -- Encantador - materiais de encantamento que saem do desencantar.
--- ids do jogo (Classic). name = nome em ingles pra mostrar enquanto o item
--- nao carregou; na tela vale o nome que o cliente devolver.
--- tier = degrau dentro da familia (1 = o mais baixo).
--- Essencia: 3 menores viram 1 maior; 1 maior vira 3 menores (uso do item).
+-- O unico arquivo que conhece familia, nivel e conversao de cada material.
+-- ids do jogo (Classic). en = nome em ingles, usado enquanto o item nao
+-- carregou; na tela vale o nome que o cliente devolver.
+--
+-- Registro (constante: quem recebe nao altera):
+--   { id, en, kind, tier, size, pair, vendor }
+--   kind = "dust" | "essence" | "shard" | "crystal"
+--   tier = 1..5, so pra ordenar e escolher icone (Astral usa 1.5: fica entre
+--          Magic e Mystic)
+--   size = "lesser" | "greater" | "small" | "large" | nil
+--   pair = id do outro tamanho; vendor = vendedor comum vende
 
 local ADDON, NS = ...
 NS = NS or _G.EncantadorNS or {}
 _G.EncantadorNS = NS
 
-local Mats = { list = {}, byID = {}, byKey = {} }
+local Mats = {}
 NS.Mats = Mats
 
-local function M(id, key, kind, tier, name)
-    local m = { id = id, key = key, kind = kind, tier = tier, name = name }
-    Mats.list[#Mats.list + 1] = m
-    Mats.byID[id] = m
-    Mats.byKey[key] = m
-end
+local floor, huge = math.floor, math.huge
 
--- po
-M(10940, "strange", "dust", 1, "Strange Dust")
-M(11083, "soul", "dust", 2, "Soul Dust")
-M(11137, "vision", "dust", 3, "Vision Dust")
-M(11176, "dream", "dust", 4, "Dream Dust")
-M(16204, "illusion", "dust", 5, "Illusion Dust")
--- essencia (menor / maior)
-M(10938, "lMagic", "essence", 1, "Lesser Magic Essence")
-M(10939, "gMagic", "essence", 2, "Greater Magic Essence")
-M(10998, "lAstral", "essence", 3, "Lesser Astral Essence")
-M(11082, "gAstral", "essence", 4, "Greater Astral Essence")
-M(11134, "lMystic", "essence", 5, "Lesser Mystic Essence")
-M(11135, "gMystic", "essence", 6, "Greater Mystic Essence")
-M(11174, "lNether", "essence", 7, "Lesser Nether Essence")
-M(11175, "gNether", "essence", 8, "Greater Nether Essence")
-M(16202, "lEternal", "essence", 9, "Lesser Eternal Essence")
-M(16203, "gEternal", "essence", 10, "Greater Eternal Essence")
--- fragmento (pequeno / grande)
-M(10978, "sGlimmering", "shard", 1, "Small Glimmering Shard")
-M(11084, "lGlimmering", "shard", 2, "Large Glimmering Shard")
-M(11138, "sGlowing", "shard", 3, "Small Glowing Shard")
-M(11139, "lGlowing", "shard", 4, "Large Glowing Shard")
-M(11177, "sRadiant", "shard", 5, "Small Radiant Shard")
-M(11178, "lRadiant", "shard", 6, "Large Radiant Shard")
-M(14343, "sBrilliant", "shard", 7, "Small Brilliant Shard")
-M(14344, "lBrilliant", "shard", 8, "Large Brilliant Shard")
--- cristal
-M(20725, "nexus", "crystal", 1, "Nexus Crystal")
-
--- pares de essencia: [menor] = maior e [maior] = menor
-local PAIRS = {
-    { 10938, 10939 }, { 10998, 11082 }, { 11134, 11135 }, { 11174, 11175 }, { 16202, 16203 },
+-- Itens comuns de receita que qualquer vendedor de material tem.
+local VENDOR = {
+    [3371] = true, [3372] = true, [8925] = true, [18256] = true,    -- frascos
+    [4470] = true, [11291] = true,                                  -- madeiras
 }
-Mats.lesserOf, Mats.greaterOf = {}, {}
-for _, p in ipairs(PAIRS) do
-    Mats.greaterOf[p[1]] = p[2]
-    Mats.lesserOf[p[2]] = p[1]
-end
-Mats.ESSENCE_RATIO = 3
 
-function Mats.Is(id)
-    return Mats.byID[id] ~= nil
-end
+local list, byID, position = {}, {}, {}      -- list ja nasce na ordem de tela
 
-function Mats.Get(id)
-    return Mats.byID[id]
+local function Add(id, en, kind, tier, size, pair)
+    byID[id] = { id = id, en = en, kind = kind, tier = tier, size = size, pair = pair,
+        vendor = VENDOR[id] == true }
+    list[#list + 1] = id
+    position[id] = #list
 end
 
--- nome pra tela: o do cliente se ja carregou, senao o de reserva
-function Mats.Name(id)
-    local info = NS.ItemInfo and NS.ItemInfo(id)
-    if info and info.name then return info.name end
-    local m = Mats.byID[id]
-    return m and m.name or ("item " .. tostring(id))
+local function Pair(kind, tier, sizeA, idA, enA, sizeB, idB, enB)
+    Add(idA, enA, kind, tier, sizeA, idB)
+    Add(idB, enB, kind, tier, sizeB, idA)
 end
 
--- A outra essencia do par e quantas desta viram quantas da outra.
--- Mats.Convert(10938) -> 10939, 3, 1   (3 menores -> 1 maior)
--- Mats.Convert(10939) -> 10938, 1, 3   (1 maior  -> 3 menores)
-function Mats.Convert(id)
-    local up = Mats.greaterOf[id]
-    if up then return up, Mats.ESSENCE_RATIO, 1 end
-    local down = Mats.lesserOf[id]
-    if down then return down, 1, Mats.ESSENCE_RATIO end
-    return nil
+Add(10940, "Strange Dust", "dust", 1)
+Add(11083, "Soul Dust", "dust", 2)
+Add(11137, "Vision Dust", "dust", 3)
+Add(11176, "Dream Dust", "dust", 4)
+Add(16204, "Illusion Dust", "dust", 5)
+
+Pair("essence", 1, "lesser", 10938, "Lesser Magic Essence", "greater", 10939, "Greater Magic Essence")
+Pair("essence", 1.5, "lesser", 10998, "Lesser Astral Essence", "greater", 11082, "Greater Astral Essence")
+Pair("essence", 2, "lesser", 11134, "Lesser Mystic Essence", "greater", 11135, "Greater Mystic Essence")
+Pair("essence", 3, "lesser", 11174, "Lesser Nether Essence", "greater", 11175, "Greater Nether Essence")
+Pair("essence", 4, "lesser", 16202, "Lesser Eternal Essence", "greater", 16203, "Greater Eternal Essence")
+
+Pair("shard", 1, "small", 10978, "Small Glimmering Shard", "large", 11084, "Large Glimmering Shard")
+Pair("shard", 2, "small", 11138, "Small Glowing Shard", "large", 11139, "Large Glowing Shard")
+Pair("shard", 3, "small", 11177, "Small Radiant Shard", "large", 11178, "Large Radiant Shard")
+Pair("shard", 4, "small", 14343, "Small Brilliant Shard", "large", 14344, "Large Brilliant Shard")
+
+Add(20725, "Nexus Crystal", "crystal", 5)
+
+-- id utilizavel como chave, ou nil (secreto, texto solto, zero, quebrado)
+local function ID(v)
+    if v == nil or NS.IsSecret(v) then return nil end
+    v = tonumber(v)
+    if not v or v < 1 or v >= huge or v ~= floor(v) then return nil end
+    return v
 end
 
-local KIND_ORDER = { dust = 1, essence = 2, shard = 3, crystal = 4 }
--- ordem de tela: po, essencia, fragmento, cristal; dentro, do mais baixo ao mais alto
-function Mats.Order(id)
-    local m = Mats.byID[id]
-    if not m then return 9999 end
-    return KIND_ORDER[m.kind] * 100 + m.tier
+function Mats.Get(itemID)
+    local id = ID(itemID)
+    return id and byID[id] or nil
+end
+
+function Mats.Is(itemID)
+    return Mats.Get(itemID) ~= nil
+end
+
+-- Todos os ids na ordem de tela (copia: pode mexer a vontade).
+function Mats.All()
+    local out = {}
+    for i = 1, #list do out[i] = list[i] end
+    return out
+end
+
+-- Posicao em Mats.All(); 999 pro que nao e material.
+function Mats.Order(itemID)
+    local id = ID(itemID)
+    return id and position[id] or 999
+end
+
+-- { to, take, give }: "take" deste viram "give" de "to". So essencia converte
+-- (3 menores = 1 maior). Fragmento nao converte no Classic: nil.
+function Mats.Convert(itemID)
+    local m = Mats.Get(itemID)
+    if not m or m.kind ~= "essence" then return nil end
+    if m.size == "lesser" then return { to = m.pair, take = 3, give = 1 } end
+    return { to = m.pair, take = 1, give = 3 }
+end
+
+-- Nome pra tela. Nunca nil.
+function Mats.Name(itemID)
+    local id = ID(itemID)
+    if not id then return "?" end
+    local info = NS.ItemInfo(id)
+    local name = info and NS.Plain(info.name)
+    if type(name) == "string" and name ~= "" then return name end
+    local m = byID[id]
+    return m and m.en or ("item " .. string.format("%d", id))
+end
+
+-- Um vendedor comum vende? Lista fixa, mais o que NS.Prices ja viu em vendedor.
+function Mats.IsVendor(itemID)
+    local id = ID(itemID)
+    if not id then return false end
+    if VENDOR[id] then return true end
+    local prices = NS.Prices
+    return (prices and prices.Vendor and prices.Vendor(id) ~= nil) or false
 end

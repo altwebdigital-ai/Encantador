@@ -1,14 +1,20 @@
 -- Encantador - precos. Um lugar so pra perguntar "quanto vale este item".
--- Fontes, nesta ordem:
---   manual       o jogador digitou
+-- O unico arquivo que fala com o Mercador (dados de mercado), o Auctionator e
+-- o auxForever. Fontes, nesta ordem (vale a primeira que responder):
+--   manual       o jogador digitou (ganha de tudo, ate do vendedor)
 --   scan         leitura propria da casa de leiloes com menos de 24 h
---   mercador     banco do addon Mercador (se instalado)
---   auctionator  banco do Auctionator (se instalado)
+--   mercador     banco do addon Mercador
+--   auctionator  banco do Auctionator
+--   aux          banco do auxForever
 --   antigo       leitura propria velha
--- E por cima: material que o vendedor NPC vende nunca vale mais que o preco
--- do NPC (fonte "vendedor"). Esse preco e lido quando o jogador abre um
--- vendedor; nada e inventado.
+-- E por cima: item que o vendedor NPC vende nunca vale mais que o preco do NPC
+-- (fonte "vendedor"). Esse preco vem da janela do vendedor que o jogador abriu
+-- ou do Auctionator; nada e inventado.
 -- Tudo em cobre. Get = quanto da pra vender; Buy = quanto custa comprar agora.
+--
+-- Salvo (conta): prices.manual[id] = cobre
+--                prices.seen["Reino-Faccao"][id] = { cobre, hora do servidor }
+--                prices.vendor[id] = cobre por unidade no NPC
 
 local ADDON, NS = ...
 NS = NS or _G.EncantadorNS or {}
@@ -18,283 +24,752 @@ local Prices = {}
 NS.Prices = Prices
 
 NS.Defaults("prices", {
-    own = {},               -- [itemID] = { p = cobre, t = hora do servidor }
-    manual = {},            -- [itemID] = cobre
-    vendor = {},            -- [itemID] = cobre por unidade no NPC
+    manual = {},
+    seen = {},
+    vendor = {},
     useMercador = true,
     useAuctionator = true,
-    freshHours = 24,        -- leitura propria "fresca"
-    cut = 5,                -- taxa da AH, em %
+    useAux = true,
+    useVendor = true,
+    baitPct = 50,       -- abaixo disto (% da referencia) a leitura e isca
 })
 
-local floor = math.floor
+local floor, max, min, huge = math.floor, math.max, math.min, math.huge
 local CALLER = "Encantador"
+local FRESH_HOURS = 24          -- leitura propria "fresca"
+local BAIT_HOURS = 72           -- Mercador mais velho que isto nao serve de referencia
+local MEMO_SECONDS = 5
+local MEMO_MAX = 2000
+local RETRY_SECONDS = 60        -- fonte que deu erro descansa
+local KEEP_LOWER = 600          -- 10 min: entre duas leituras fica a menor
+local SEEN_MAX, SEEN_DROP = 1500, 300
+local SLICE, SLICE_WAIT = 500, 0.02
+local DEPTH_UNITS = 20          -- profundidade da media de mercadoria
+local DEPTH_ROWS = 500
 
-local function Opt() return NS.DB().prices end
+-------------------------------------------------------------------------------
+-- Leitura segura de valores
+-------------------------------------------------------------------------------
+-- numero de verdade (nem secreto, nem texto, nem infinito) ou nil
+local function Num(v)
+    if v == nil or NS.IsSecret(v) or type(v) ~= "number" then return nil end
+    if v ~= v or v == huge or v == -huge then return nil end
+    return v
+end
 
+-- preco em cobre inteiro (1 ou mais) ou nil
 local function Positive(v)
-    v = NS.Plain(v)
-    if type(v) ~= "number" or v ~= v or v <= 0 or v == math.huge then return nil end
-    return floor(v + 0.5)
+    v = Num(v)
+    if not v then return nil end
+    v = floor(v + 0.5)
+    return v >= 1 and v or nil
 end
 
+local function ID(v)
+    if v == nil or NS.IsSecret(v) then return nil end
+    v = tonumber(v)
+    if not v or v < 1 or v >= huge or v ~= floor(v) then return nil end
+    return v
+end
+
+local function Opt()
+    local db = NS.DB()
+    if type(db.prices) ~= "table" then db.prices = {} end
+    return db.prices
+end
+
+-- mapa salvo dentro da secao; torto vira vazio
+local function Map(name)
+    local opt = Opt()
+    if type(opt[name]) ~= "table" then opt[name] = {} end
+    return opt[name]
+end
+
+local function On(key) return Opt()[key] ~= false end
+
+local function BaitPct()
+    return min(90, max(10, Num(Opt().baitPct) or 50))
+end
+
+-- Depois da taxa de 5% da AH.
 function Prices.Net(copper)
-    copper = tonumber(copper) or 0
-    return floor(copper * (100 - (Opt().cut or 5)) / 100)
+    return floor((Num(copper) or 0) * 95 / 100)
+end
+
+function Prices.RealmKey()
+    local realm = GetRealmName and NS.Plain((GetRealmName()))
+    local faction = UnitFactionGroup and NS.Plain((UnitFactionGroup("player")))
+    return tostring(realm or "?") .. "-" .. tostring(faction or "?")
 end
 
 -------------------------------------------------------------------------------
--- Mercador
+-- Memoria curta: uma lista de 500 linhas nao consulta os addons 500 vezes por
+-- desenho. Cada item guarda por 5 s o que as fontes responderam.
 -------------------------------------------------------------------------------
+local memo, memoSize = {}, 0
+
+local function ClearMemo(id)
+    if id then
+        if memo[id] then memo[id], memoSize = nil, memoSize - 1 end
+    else
+        memo, memoSize = {}, 0
+    end
+end
+
+local function Memo(id)
+    local now = NS.Clock()
+    local m = memo[id]
+    if m and now >= m.at and now - m.at < MEMO_SECONDS then return m end
+    if not m then
+        if memoSize >= MEMO_MAX then ClearMemo() end
+        memoSize = memoSize + 1
+    end
+    m = { at = now }
+    memo[id] = m
+    return m
+end
+
+-------------------------------------------------------------------------------
+-- Aviso PRECOS: junta rajada; leva o id quando so um item mudou.
+-------------------------------------------------------------------------------
+local changedID, changedMany = nil, false
+
+local function Changed(id)
+    if changedID and changedID ~= id then changedMany = true end
+    changedID = id
+    NS.Debounce("prices.precos", 0.5, function()
+        local one = not changedMany and changedID or nil
+        changedID, changedMany = nil, false
+        NS.Emit("PRECOS", one)
+    end)
+end
+
+-------------------------------------------------------------------------------
+-- Chamada a outro addon: erro la nao vaza aqui, e a fonte descansa 60 s.
+-------------------------------------------------------------------------------
+local failedAt = {}
+
+local function Failing(source)
+    local t = failedAt[source]
+    return t ~= nil and NS.Clock() - t < RETRY_SECONDS
+end
+
+local function Call(source, fn, ...)
+    if Failing(source) then return nil end
+    local ok, a, b = pcall(fn, ...)
+    if not ok then
+        failedAt[source] = NS.Clock()
+        return nil
+    end
+    failedAt[source] = nil
+    return a, b
+end
+
+-- Mercador ------------------------------------------------------------------
 local function Market()
-    local m = _G.MercadorNS and _G.MercadorNS.Market
+    local ns = _G.MercadorNS
+    local m = type(ns) == "table" and ns.Market or nil
     if type(m) == "table" and type(m.Info) == "function" then return m end
 end
 
--- -> info do Mercador (tabela) ou nil
-local function MercadorInfo(id)
-    if not Opt().useMercador then return nil end
+local function MarketAge()
+    local m = Market()
+    if not m or type(m.AgeHours) ~= "function" then return nil end
+    local ok, h = pcall(m.AgeHours)
+    h = ok and Num(h) or nil
+    return h and max(0, h) or nil
+end
+
+-- { sell, buy, age, salesPerDay, quantity, stockDays } ou nil
+local function Mercador(id)
+    if not On("useMercador") then return nil end
     local m = Market()
     if not m then return nil end
-    local ok, info = pcall(m.Info, id)
-    if ok and type(info) == "table" then return info end
-end
-
-local function MercadorAge(info)
-    local stamp = info and tonumber(info.stamp)
-    if stamp and stamp > 0 then return math.max(0, (NS.Now() - stamp) / 3600) end
-    local m = Market()
-    if m and type(m.AgeHours) == "function" then
-        local ok, h = pcall(m.AgeHours)
-        if ok and type(h) == "number" then return h end
+    local cell = Memo(id)
+    if cell.mercador == nil then
+        cell.mercador = false
+        local info = Call("mercador", m.Info, id)
+        if type(info) == "table" and not NS.IsSecret(info) then
+            local reference, median, lowest = Positive(info.reference), Positive(info.median), Positive(info.minBuyout)
+            local stamp = Num(info.stamp)
+            cell.mercador = {
+                sell = reference or median or lowest,
+                buy = lowest or reference or median,
+                age = (stamp and stamp > 0) and max(0, (NS.Now() - stamp) / 3600) or MarketAge(),
+                salesPerDay = Num(info.salesPerDay), quantity = Num(info.quantity), stockDays = Num(info.stockDays),
+            }
+        end
     end
-    return nil
+    return cell.mercador or nil
 end
 
--------------------------------------------------------------------------------
--- Auctionator
--------------------------------------------------------------------------------
+-- Auctionator ---------------------------------------------------------------
+local function AuctionatorAPI(name)
+    local a = _G.Auctionator
+    local api = type(a) == "table" and type(a.API) == "table" and a.API.v1 or nil
+    if type(api) == "table" and type(api[name]) == "function" then return api[name] end
+end
+
 local function AuctionatorPrice(id)
-    if not Opt().useAuctionator then return nil end
-    local api = _G.Auctionator and _G.Auctionator.API and _G.Auctionator.API.v1
-    if type(api) ~= "table" or type(api.GetAuctionPriceByItemID) ~= "function" then return nil end
-    local ok, price = pcall(api.GetAuctionPriceByItemID, CALLER, id)
-    price = ok and Positive(price) or nil
+    if not On("useAuctionator") then return nil end
+    local get = AuctionatorAPI("GetAuctionPriceByItemID")
+    if not get then return nil end
+    local cell = Memo(id)
+    if cell.auctionator == nil then
+        cell.auctionator = false
+        local price = Positive((Call("auctionator", get, CALLER, id)))
+        if price then
+            local age
+            local getAge = AuctionatorAPI("GetAuctionAgeByItemID")
+            if getAge then
+                local ok, days = pcall(getAge, CALLER, id)
+                days = ok and Num(days) or nil
+                age = days and max(0, days * 24) or nil
+            end
+            cell.auctionator = { price = price, age = age }
+        end
+    end
+    if cell.auctionator then return cell.auctionator.price, cell.auctionator.age end
+end
+
+-- auxForever ----------------------------------------------------------------
+local function AuxGet()
+    local api = _G.AuxForeverAPI
+    if type(api) == "table" and type(api.GetLatestPrice) == "function" then return api.GetLatestPrice end
+end
+
+local function AuxPrice(id)
+    if not On("useAux") then return nil end
+    local get = AuxGet()
+    if not get then return nil end
+    -- so aceita link: item que ainda nao carregou fica pra proxima
+    local info = NS.ItemInfo(id)
+    local link = info and NS.Plain(info.link)
+    if type(link) ~= "string" then return nil end
+    local cell = Memo(id)
+    if cell.aux == nil then
+        cell.aux = false
+        local price, days = Call("aux", get, link)
+        price, days = Positive(price), Num(days)
+        if price then cell.aux = { price = price, age = days and max(0, days * 24) or nil } end
+    end
+    if cell.aux then return cell.aux.price, cell.aux.age end
+end
+
+-------------------------------------------------------------------------------
+-- Leituras proprias (por reino e faccao)
+-------------------------------------------------------------------------------
+local function Seen(create)
+    local seen, key = Map("seen"), Prices.RealmKey()
+    if type(seen[key]) ~= "table" then
+        if not create then return nil end
+        seen[key] = {}
+    end
+    return seen[key]
+end
+
+-- registro salvo -> preco, hora (nil se torto)
+local function Read(entry)
+    if type(entry) ~= "table" then return nil end
+    local price = Positive(entry[1])
     if not price then return nil end
-    local age
-    if type(api.GetAuctionAgeByItemID) == "function" then
-        local ok2, days = pcall(api.GetAuctionAgeByItemID, CALLER, id)
-        if ok2 and type(days) == "number" then age = days * 24 end
-    end
-    return price, age
+    return price, Num(entry[2]) or 0
 end
 
--------------------------------------------------------------------------------
--- Leitura propria
--------------------------------------------------------------------------------
 local function Own(id)
-    local e = Opt().own[id]
-    if type(e) ~= "table" then return nil end
-    local p = Positive(e.p)
-    if not p then return nil end
-    local age = math.max(0, (NS.Now() - (tonumber(e.t) or 0)) / 3600)
-    return p, age
+    local seen = Seen(false)
+    if not seen then return nil end
+    local price, t = Read(seen[id])
+    if not price then return nil end
+    return price, max(0, (NS.Now() - t) / 3600)
 end
 
--- Grava o menor preco unitario visto agora na AH.
-function Prices.Record(id, unit)
-    id, unit = tonumber(id), Positive(unit)
-    if not (id and unit) then return false end
-    local own = Opt().own
-    local old = own[id]
-    local changed = not (type(old) == "table" and old.p == unit)
-    own[id] = { p = unit, t = NS.Now() }
-    if changed then
-        NS.Debounce("precos", 0.5, function() NS.Emit("PRECOS") end)
+local function TrimSeen(seen)
+    local list = {}
+    for id, entry in pairs(seen) do
+        local _, t = Read(entry)
+        list[#list + 1] = { id = id, t = t or 0 }
     end
+    if #list <= SEEN_MAX then return end
+    table.sort(list, function(a, b) return a.t < b.t end)
+    for i = 1, SEEN_DROP do seen[list[i].id] = nil end
+end
+
+-- A leitura e isca? (muito abaixo do que o Mercador ou o Auctionator conhecem)
+local function IsBait(id, unit)
+    local reference
+    local m = Mercador(id)
+    if m and m.sell and m.age and m.age < BAIT_HOURS then
+        reference = m.sell
+    else
+        reference = AuctionatorPrice(id)
+    end
+    return reference ~= nil and unit < reference * BaitPct() / 100
+end
+
+-- averaged = preco ja medio por profundidade: dispensa a trava de isca
+local function Store(rawID, rawUnit, averaged)
+    local id, unit = ID(rawID), Num(rawUnit)
+    unit = unit and floor(unit) or 0
+    if not id or unit < 1 then return false end
+    if not averaged and IsBait(id, unit) then return false end
+    local seen, now = Seen(true), NS.Now()
+    local old, t = Read(seen[id])
+    local recent = old and now >= t and now - t < KEEP_LOWER
+    -- a menor continua valendo, com a hora DELA: passados os 10 min, sai
+    if recent and unit > old then return true end
+    local isNew = seen[id] == nil
+    seen[id] = { unit, now }
+    if isNew then TrimSeen(seen) end
+    ClearMemo(id)
+    if old ~= unit or now - t >= FRESH_HOURS * 3600 then Changed(id) end
     return true
 end
 
-function Prices.SetManual(id, copper)
-    id = tonumber(id)
-    if not id then return end
-    Opt().manual[id] = Positive(copper)
+-- Grava o menor preco unitario visto agora na AH. false = recusado.
+function Prices.Record(itemID, unitPrice)
+    return Store(itemID, unitPrice, false)
+end
+
+-------------------------------------------------------------------------------
+-- Preco digitado pelo jogador
+-------------------------------------------------------------------------------
+-- copper nil tira o preco. Valor que nao e preco nao mexe em nada (false).
+function Prices.SetManual(itemID, copper)
+    local id = ID(itemID)
+    if not id then return false end
+    local price
+    if copper ~= nil then
+        price = Positive(copper)
+        if not price then return false end
+    end
+    Map("manual")[id] = price
+    ClearMemo(id)
     NS.Emit("PRECOS", id)
+    return true
 end
 
-function Prices.Manual(id)
-    return Positive(Opt().manual[tonumber(id) or 0])
+function Prices.Manual(itemID)
+    local id = ID(itemID)
+    return id and Positive(Map("manual")[id]) or nil
 end
 
 -------------------------------------------------------------------------------
--- Vendedor NPC: preco de compra visto na janela do vendedor
+-- Vendedor NPC
 -------------------------------------------------------------------------------
-function Prices.Vendor(id)
-    return Positive(Opt().vendor[tonumber(id) or 0])
+-- Preco do NPC por unidade: o que o jogador viu na janela; senao o Auctionator.
+function Prices.Vendor(itemID)
+    local id = ID(itemID)
+    if not id then return nil end
+    local own = Positive(Map("vendor")[id])
+    if own then return own end
+    local get = On("useAuctionator") and AuctionatorAPI("GetVendorPriceByItemID")
+    if not get then return nil end
+    local cell = Memo(id)
+    if cell.vendor == nil then
+        cell.vendor = Positive((Call("auctionator.vendedor", get, CALLER, id))) or false
+    end
+    return cell.vendor or nil
 end
 
-function Prices.SetVendor(id, unit)
-    id, unit = tonumber(id), Positive(unit)
-    if id and unit then Opt().vendor[id] = unit end
+-- Preco, quantidade, estoque (-1 = sem limite), custo especial (fichas, honra)
+local function MerchantRow(i)
+    if C_MerchantFrame and C_MerchantFrame.GetItemInfo then
+        local info = C_MerchantFrame.GetItemInfo(i)
+        if type(info) ~= "table" or NS.IsSecret(info) then return nil end
+        return info.price, info.stackCount, info.numAvailable, info.hasExtendedCost
+    elseif GetMerchantItemInfo then
+        local _, _, price, qty, available, _, _, extended = GetMerchantItemInfo(i)
+        return price, qty, available, extended
+    end
 end
 
--- Le os precos do vendedor aberto (so itens sem estoque limitado: -1).
+-- So conta item sem limite de estoque e pago so em ouro.
 local function ReadMerchant()
     if not (GetMerchantNumItems and GetMerchantItemLink) then return end
-    local n = GetMerchantNumItems() or 0
-    for i = 1, n do
-        local link = GetMerchantItemLink(i)
-        local id = link and NS.ItemIDFrom(link)
-        local price, qty, stock
-        if C_MerchantFrame and C_MerchantFrame.GetItemInfo then
-            local ok, info = pcall(C_MerchantFrame.GetItemInfo, i)
-            if ok and type(info) == "table" then
-                price, qty, stock = info.price, info.stackCount, info.numAvailable
+    local ok, n = pcall(GetMerchantNumItems)
+    local vendor = Map("vendor")
+    for i = 1, ok and Num(n) or 0 do
+        local okLink, link = pcall(GetMerchantItemLink, i)
+        local id = okLink and link ~= nil and not NS.IsSecret(link) and NS.ItemIDFrom(link) or nil
+        local okRow, price, qty, stock, extended = pcall(MerchantRow, i)
+        price, qty = okRow and Positive(price) or nil, okRow and Positive(qty) or 1
+        extended = NS.IsSecret(extended) or extended
+        if id and price and not extended and Num(stock) == -1 then
+            local unit = max(1, floor(price / qty + 0.5))
+            if vendor[id] ~= unit then
+                vendor[id] = unit
+                ClearMemo(id)
+                Changed(id)
             end
-        elseif GetMerchantItemInfo then
-            local _, _, p, q, avail = GetMerchantItemInfo(i)
-            price, qty, stock = p, q, avail
-        end
-        price, qty = Positive(price), Positive(qty) or 1
-        if id and price and (stock == nil or stock == -1) then
-            Prices.SetVendor(id, price / qty)
         end
     end
 end
-NS.On("MERCHANT_SHOW", function() NS.After(0.3, ReadMerchant) end)
+NS.On("MERCHANT_SHOW", function() NS.Debounce("prices.vendedor", 0.3, ReadMerchant) end)
+NS.On("MERCHANT_UPDATE", function() NS.Debounce("prices.vendedor", 0.3, ReadMerchant) end)
 
 -------------------------------------------------------------------------------
 -- Consulta
 -------------------------------------------------------------------------------
 local function Resolve(id, toBuy)
-    id = tonumber(id)
-    if not id then return nil end
-    local opt = Opt()
+    local manual = Prices.Manual(id)
+    if manual then return manual, "manual", 0 end
+
     local price, source, age
-
-    local manual = Positive(opt.manual[id])
-    local ownP, ownAge = Own(id)
-    if manual then
-        price, source, age = manual, "manual", 0
-    elseif ownP and ownAge < (opt.freshHours or 24) then
-        price, source, age = ownP, "scan", ownAge
-    else
-        local info = MercadorInfo(id)
-        if info then
-            local p
-            if toBuy then
-                p = Positive(info.minBuyout) or Positive(info.reference) or Positive(info.median)
-            else
-                p = Positive(info.reference) or Positive(info.median) or Positive(info.minBuyout)
-            end
-            if p then price, source, age = p, "mercador", MercadorAge(info) end
-        end
-        if not price then
-            local p, a = AuctionatorPrice(id)
-            if p then price, source, age = p, "auctionator", a end
-        end
-        if not price and ownP then
-            price, source, age = ownP, "antigo", ownAge
-        end
+    local own, ownAge = Own(id)
+    if own and ownAge < FRESH_HOURS then price, source, age = own, "scan", ownAge end
+    if not price then
+        local m = Mercador(id)
+        local p = m and (toBuy and m.buy or m.sell) or nil
+        if p then price, source, age = p, "mercador", m.age end
     end
-
-    local vendor = Positive(opt.vendor[id])
-    if vendor and (not price or vendor <= price) then
-        price, source, age = vendor, "vendedor", 0
+    if not price then
+        local p, a = AuctionatorPrice(id)
+        if p then price, source, age = p, "auctionator", a end
     end
-    if not price then return nil end
+    if not price then
+        local p, a = AuxPrice(id)
+        if p then price, source, age = p, "aux", a end
+    end
+    if not price and own then price, source, age = own, "antigo", ownAge end
+
+    local vendor = On("useVendor") and Prices.Vendor(id) or nil
+    if vendor and (not price or vendor < price) then return vendor, "vendedor", 0 end
     return price, source, age
 end
 
--- Quanto da pra vender: preco, fonte, idade em horas (ou nil)
-function Prices.Get(id)
-    return Resolve(id, false)
+local function Ask(itemID, toBuy)
+    local id = ID(itemID)
+    if not id then return nil end
+    local cell, slot = Memo(id), toBuy and "buy" or "sell"
+    if cell[slot] == nil then
+        local price, source, age = Resolve(id, toBuy)
+        cell[slot] = price and { price, source, age } or false
+    end
+    local hit = cell[slot]
+    if not hit then return nil end
+    return hit[1], hit[2], hit[3]
 end
 
--- Quanto custa comprar agora: preco, fonte, idade em horas (ou nil)
-function Prices.Buy(id)
-    return Resolve(id, true)
+-- Quanto da pra vender: preco, fonte, idade em horas (idade nil = desconhecida)
+function Prices.Get(itemID)
+    return Ask(itemID, false)
 end
 
--- Tudo que se sabe do item: { price, source, age, salesPerDay, quantity, stockDays }
-function Prices.Info(id)
-    local price, source, age = Resolve(id, false)
+-- Quanto custa comprar agora: mesmos retornos (no Mercador, o menor listado)
+function Prices.Buy(itemID)
+    return Ask(itemID, true)
+end
+
+-- Tudo que se sabe: { price, source, age, salesPerDay, quantity, stockDays }.
+-- Giro e estoque vem do Mercador, seja qual for a fonte do preco.
+function Prices.Info(itemID)
+    local price, source, age = Prices.Get(itemID)
     if not price then return nil end
     local out = { price = price, source = source, age = age }
-    local info = MercadorInfo(tonumber(id))
-    if info then
-        out.salesPerDay = tonumber(info.salesPerDay)
-        out.quantity = tonumber(info.quantity)
-        out.stockDays = tonumber(info.stockDays)
+    local m = Mercador(ID(itemID))
+    if m then
+        out.salesPerDay, out.quantity, out.stockDays = m.salesPerDay, m.quantity, m.stockDays
     end
     return out
 end
 
-local SOURCE_LABEL = {
-    manual = "seu preço", scan = "sua leitura da AH", mercador = "Mercador",
-    auctionator = "Auctionator", antigo = "leitura antiga", vendedor = "vendedor",
-}
-
-function Prices.SourceLabel(source)
-    return NS.T(SOURCE_LABEL[source] or "?")
+-- Essencia sem preco: calcula pelo outro tamanho do par (3 menores = 1 maior).
+function Prices.Converted(itemID)
+    local c = NS.Mats.Convert(itemID)
+    if not c then return nil end
+    local price, _, age = Prices.Get(c.to)
+    if not price then return nil end
+    price = floor(price * c.give / c.take)
+    if price < 1 then return nil end
+    return price, "convertido", age
 end
 
--- "Mercador, há 6 h"
-function Prices.Describe(source, age)
-    local label = Prices.SourceLabel(source)
-    if type(age) ~= "number" or source == "manual" or source == "vendedor" then return label end
-    if age < 1 then return NS.T("%s, agora há pouco", label) end
-    if age < 48 then return NS.T("%s, há %d h", label, floor(age + 0.5)) end
-    return NS.T("%s, há %d dias", label, floor(age / 24 + 0.5))
-end
-
--- Linhas pra tela: de onde vem o preco e a idade do dado.
-function Prices.Status()
-    local lines, opt = {}, Opt()
-    local m = Market()
-    if m and opt.useMercador then
-        local h
-        if type(m.AgeHours) == "function" then
-            local ok, v = pcall(m.AgeHours)
-            if ok and type(v) == "number" then h = v end
+-- list = { { id, count }, ... } -> total (nil se nada tem preco), itens
+-- diferentes sem preco. Aceita { id = , count = } ou { 123, 4 }.
+function Prices.Cost(list)
+    local total, unpriced, missing = nil, 0, {}
+    if type(list) ~= "table" then return nil, 0 end
+    for _, row in ipairs(list) do
+        if type(row) == "table" and not NS.IsSecret(row) then
+            local id = ID(row.id ~= nil and row.id or row[1])
+            local count = row.count
+            if count == nil then count = row[2] end
+            count = count == nil and 1 or Num(count) or 0
+            if id and count > 0 then
+                local price = Prices.Get(id)
+                if price then
+                    total = (total or 0) + price * count
+                elseif not missing[id] then
+                    missing[id] = true
+                    unpriced = unpriced + 1
+                end
+            end
         end
-        lines[#lines + 1] = { source = "mercador", age = h, stale = (h or 0) > 48,
-            text = h and Prices.Describe("mercador", h) or Prices.SourceLabel("mercador") }
-    elseif opt.useMercador then
-        lines[#lines + 1] = { source = "mercador", missing = true, text = NS.T("Mercador não está ligado") }
     end
-    local api = _G.Auctionator and _G.Auctionator.API and _G.Auctionator.API.v1
-    if api and opt.useAuctionator then
-        lines[#lines + 1] = { source = "auctionator", text = Prices.SourceLabel("auctionator") }
+    return total and floor(total), unpriced
+end
+
+function Prices.CostText(list)
+    local total, unpriced = Prices.Cost(list)
+    if not total then
+        return unpriced > 0 and NS.T("sem preço") or NS.Money(0)
     end
-    local n = 0
-    for _ in pairs(opt.own) do n = n + 1 end
-    lines[#lines + 1] = { source = "scan", count = n, text = NS.T("%d preços lidos por você", n) }
+    return NS.Money(total) .. (unpriced > 0 and " +?" or "")
+end
+
+-------------------------------------------------------------------------------
+-- Texto da fonte e idade
+-------------------------------------------------------------------------------
+local SOURCE_LABEL = {
+    manual = "manual", scan = "sua leitura", mercador = "Mercador", auctionator = "Auctionator",
+    aux = "auxForever", antigo = "leitura antiga", vendedor = "vendedor", convertido = "convertido",
+}
+local BY_DAY = { auctionator = true, aux = true }     -- estas so sabem a idade em dias
+
+local function AgeText(hours, byDay)
+    if not hours then return NS.T("idade desconhecida") end
+    if byDay and hours < 24 then return NS.T("hoje") end
+    if hours < 1 then return NS.T("há %d min", max(1, floor(hours * 60))) end
+    if hours < 48 then return NS.T("há %d h", floor(hours)) end
+    return NS.T("há %d d", floor(hours / 24))
+end
+
+-- "Mercador, há 6 h". Aceita a fonte marcada "(aprox.)" do DE.Verdict.
+function Prices.SourceText(source, ageHours)
+    source = NS.Plain(source)
+    if type(source) ~= "string" then return "?" end
+    local key = source:match("^(.-) %(aprox%.%)$")
+    local label = SOURCE_LABEL[key or source]
+    label = label and NS.T(label) or (key or source)
+    if key then label = label .. " (aprox.)" end
+    if (key or source) == "manual" or (key or source) == "vendedor" then return label end
+    return label .. ", " .. AgeText(Num(ageHours), BY_DAY[key or source])
+end
+
+-------------------------------------------------------------------------------
+-- Estado das fontes, pra tela: { { text, ok, source }, ... }
+-------------------------------------------------------------------------------
+local function MercadorStatus()
+    if not On("useMercador") then return NS.T("Mercador: desligado nas opções"), false end
+    if not Market() then return NS.T("Mercador: não instalado"), false end
+    if Failing("mercador") then return NS.T("Mercador: erro ao ler"), false end
+    local age = MarketAge()
+    if not age then
+        for _, id in ipairs(NS.Mats.All()) do
+            local m = Mercador(id)
+            if m and m.age then
+                age = m.age
+                break
+            end
+        end
+    end
+    if Failing("mercador") then return NS.T("Mercador: erro ao ler"), false end
+    if not age then return NS.T("Mercador: sem dado carregado"), false end
+    return NS.T("Mercador: dado de %d h", floor(age)), age < 48
+end
+
+local function AuctionatorStatus()
+    if not On("useAuctionator") then return NS.T("Auctionator: desligado nas opções"), false end
+    if not AuctionatorAPI("GetAuctionPriceByItemID") then return NS.T("Auctionator: não instalado"), false end
+    local ready = false
+    for _, id in ipairs(NS.Mats.All()) do
+        if AuctionatorPrice(id) then
+            ready = true
+            break
+        end
+    end
+    if Failing("auctionator") then return NS.T("Auctionator: erro ao ler"), false end
+    if not ready then return NS.T("Auctionator: sem leitura da AH"), false end
+    return NS.T("Auctionator: pronto"), true
+end
+
+function Prices.Status()
+    local lines = {}
+    local function Line(source, text, ok)
+        lines[#lines + 1] = { source = source, text = text, ok = ok == true }
+    end
+    Line("mercador", MercadorStatus())
+    Line("auctionator", AuctionatorStatus())
+    if AuxGet() then        -- opcional: so aparece pra quem tem
+        if not On("useAux") then
+            Line("aux", NS.T("auxForever: desligado nas opções"), false)
+        elseif Failing("aux") then
+            Line("aux", NS.T("auxForever: erro ao ler"), false)
+        else
+            Line("aux", NS.T("auxForever: pronto"), true)
+        end
+    end
+
+    local count, newest = 0, nil
+    for _, entry in pairs(Seen(false) or {}) do
+        local price, t = Read(entry)
+        if price then
+            count = count + 1
+            if not newest or t > newest then newest = t end
+        end
+    end
+    if count > 0 then
+        local age = max(0, (NS.Now() - newest) / 3600)
+        Line("scan", NS.T("Suas leituras: %d, a mais nova %s", count, AgeText(age)), age < FRESH_HOURS)
+    else
+        Line("scan", NS.T("Suas leituras: nenhuma"), false)
+    end
+
+    local manual = 0
+    for _, v in pairs(Map("manual")) do
+        if Positive(v) then manual = manual + 1 end
+    end
+    Line("manual", NS.T("Preços manuais: %d", manual), manual > 0)
     return lines
 end
 
--- Apaga leituras proprias com mais de N dias (padrao 30).
-function Prices.Prune(days)
-    local limit = NS.Now() - (days or 30) * 86400
-    local own, removed = Opt().own, 0
-    for id, e in pairs(own) do
-        if type(e) ~= "table" or (tonumber(e.t) or 0) < limit then
-            own[id] = nil
-            removed = removed + 1
+-------------------------------------------------------------------------------
+-- Captura passiva: qualquer busca na AH, feita por quem for, atualiza os
+-- precos dos materiais. So guarda ids que interessam.
+-------------------------------------------------------------------------------
+local watched, captureSet = {}, nil
+
+function Prices.Watch(itemID)
+    local id = ID(itemID)
+    if not id then return end
+    watched[id] = true
+    captureSet = nil
+end
+
+local function CaptureSet()
+    if captureSet then return captureSet end
+    local set = {}
+    for _, id in ipairs(NS.Mats.All()) do set[id] = true end
+    if NS.Prof and type(NS.Prof.Reagents) == "function" then
+        local ok, reagents = NS.Safe(NS.Prof.Reagents)
+        if ok and type(reagents) == "table" then
+            for rawID in pairs(reagents) do
+                local id = ID(rawID)
+                if id then set[id] = true end
+            end
         end
     end
-    return removed
+    for id in pairs(watched) do set[id] = true end
+    captureSet = set
+    return set
 end
-NS.OnLogin(function() Prices.Prune(30) end)
+
+local pass      -- leitura em andamento: { rows, at, low = { [id] = menor preco } }
+
+local function Commit(p)
+    for id, unit in pairs(p.low) do Store(id, unit, false) end
+end
+
+local function Step(p)
+    if p ~= pass then return end
+    local set, last = CaptureSet(), min(p.at + SLICE, #p.rows)
+    for i = p.at + 1, last do
+        local row = p.rows[i]
+        local key = type(row) == "table" and not NS.IsSecret(row) and row.itemKey or nil
+        local id = type(key) == "table" and not NS.IsSecret(key) and ID(key.itemID) or nil
+        if id and set[id] then
+            local unit = Positive(row.minPrice)
+            if unit and (not p.low[id] or unit < p.low[id]) then p.low[id] = unit end
+        end
+    end
+    p.at = last
+    if last < #p.rows then
+        NS.After(SLICE_WAIT, function() Step(p) end)
+    else
+        pass = nil
+        Commit(p)
+    end
+end
+
+local function ReadBrowse()
+    -- resposta nova no meio da leitura: guarda o que ja foi visto e recomeca
+    local old = pass
+    pass = nil
+    if old then Commit(old) end
+    if not (C_AuctionHouse and C_AuctionHouse.GetBrowseResults) then return end
+    local ok, rows = pcall(C_AuctionHouse.GetBrowseResults)
+    if not ok or type(rows) ~= "table" or NS.IsSecret(rows) then return end
+    pass = { rows = rows, at = 0, low = {} }
+    Step(pass)
+end
+NS.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", ReadBrowse)
+NS.On("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", ReadBrowse)
+
+-- Mercadoria: media das 20 unidades mais baratas, pra um anuncio isca de
+-- 1 cobre nao virar o preco.
+local function ReadCommodity(_, rawID)
+    local id = ID(rawID)
+    local ah = C_AuctionHouse
+    if not id or not CaptureSet()[id] then return end
+    if not (ah and ah.GetNumCommoditySearchResults and ah.GetCommoditySearchResultInfo) then return end
+    local ok, n = pcall(ah.GetNumCommoditySearchResults, id)
+    n = ok and Num(n) or 0
+    local offers = {}
+    for i = 1, min(n, DEPTH_ROWS) do
+        local okRow, row = pcall(ah.GetCommoditySearchResultInfo, id, i)
+        if okRow and type(row) == "table" and not NS.IsSecret(row) then
+            local unit, qty = Num(row.unitPrice), Num(row.quantity)
+            if unit and unit > 0 and qty and qty > 0 then offers[#offers + 1] = { unit, qty } end
+        end
+    end
+    table.sort(offers, function(a, b) return a[1] < b[1] end)
+    local units, sum = 0, 0
+    for _, offer in ipairs(offers) do
+        local take = min(offer[2], DEPTH_UNITS - units)
+        units, sum = units + take, sum + take * offer[1]
+        if units >= DEPTH_UNITS then break end
+    end
+    if units > 0 then Store(id, sum / units, true) end
+end
+NS.On("COMMODITY_SEARCH_RESULTS_UPDATED", ReadCommodity)
+
+-------------------------------------------------------------------------------
+-- Ligacoes
+-------------------------------------------------------------------------------
+NS.Listen("RECEITAS", function() captureSet = nil end)
+
+NS.Listen("OPCAO", function(_, section)
+    if section ~= "prices" then return end
+    ClearMemo()
+    failedAt = {}
+end)
+
+NS.OnLogin(function()
+    local register = AuctionatorAPI("RegisterForDBUpdate")
+    if not register then return end
+    pcall(register, CALLER, NS.Wrap(function()
+        ClearMemo()
+        NS.Emit("PRECOS")
+    end))
+end)
 
 NS.Locale.Add({
-    ["seu preço"] = "your price",
-    ["sua leitura da AH"] = "your AH reading",
+    ["sem preço"] = "no price",
+    ["manual"] = "manual",
+    ["sua leitura"] = "your reading",
     ["leitura antiga"] = "old reading",
     ["vendedor"] = "vendor",
-    ["%s, agora há pouco"] = "%s, just now",
-    ["%s, há %d h"] = "%s, %d h ago",
-    ["%s, há %d dias"] = "%s, %d days ago",
-    ["Mercador não está ligado"] = "Mercador is not enabled",
-    ["%d preços lidos por você"] = "%d prices read by you",
+    ["convertido"] = "converted",
+    ["idade desconhecida"] = "unknown age",
+    ["hoje"] = "today",
+    ["há %d min"] = "%d min ago",
+    ["há %d h"] = "%d h ago",
+    ["há %d d"] = "%d d ago",
+    ["Mercador: desligado nas opções"] = "Mercador: off in the options",
+    ["Mercador: não instalado"] = "Mercador: not installed",
+    ["Mercador: erro ao ler"] = "Mercador: read error",
+    ["Mercador: sem dado carregado"] = "Mercador: no data loaded",
+    ["Mercador: dado de %d h"] = "Mercador: data from %d h ago",
+    ["Auctionator: desligado nas opções"] = "Auctionator: off in the options",
+    ["Auctionator: não instalado"] = "Auctionator: not installed",
+    ["Auctionator: erro ao ler"] = "Auctionator: read error",
+    ["Auctionator: sem leitura da AH"] = "Auctionator: no AH scan yet",
+    ["Auctionator: pronto"] = "Auctionator: ready",
+    ["auxForever: desligado nas opções"] = "auxForever: off in the options",
+    ["auxForever: erro ao ler"] = "auxForever: read error",
+    ["auxForever: pronto"] = "auxForever: ready",
+    ["Suas leituras: %d, a mais nova %s"] = "Your readings: %d, the newest %s",
+    ["Suas leituras: nenhuma"] = "Your readings: none",
+    ["Preços manuais: %d"] = "Manual prices: %d",
 })

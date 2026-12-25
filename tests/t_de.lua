@@ -1,263 +1,178 @@
--- Materiais, tabela de desencantar, precos, aprendizado e veredito.
+-- DE/Value.lua: o que desencanta, valor esperado, risco e veredito.
 local base = (arg and arg[1]) or "./"
 local T = dofile(base .. "tests/mock.lua")
 local eq, ok, near = T.eq, T.ok, T.near
-local NS = T.load(base, { "Core.lua", "Data/Mats.lua", "Data/DETable.lua", "Prices.lua", "DE/Learn.lua", "DE/Value.lua" })
-local Mats, DET, P, L, DE = NS.Mats, NS.DETable, NS.Prices, NS.Learn, NS.DE
-local G = 10000
 
--------------------------------------------------------------------------------
--- Materiais
--------------------------------------------------------------------------------
-eq(#Mats.list, 24, "24 materiais")
-eq(Mats.Is(10940), true, "Strange Dust e material")
-eq(Mats.Is(2589), false, "pano nao e")
-local other, from, to = Mats.Convert(10938)
-eq(other, 10939, "menor -> maior") eq(from, 3, "3 menores") eq(to, 1, "1 maior")
-other, from, to = Mats.Convert(11175)
-eq(other, 11174, "maior -> menor") eq(from, 1, "1 maior") eq(to, 3, "3 menores")
-eq(Mats.Convert(10940), nil, "po nao converte")
-eq(Mats.Name(11083), "Soul Dust", "nome de reserva")
-ok(Mats.Order(10940) < Mats.Order(10938) and Mats.Order(10938) < Mats.Order(10978) and Mats.Order(14344) < Mats.Order(20725), "ordem po, essencia, fragmento, cristal")
+local mercador = {}
+MercadorNS = { Market = { Info = function(id) return mercador[id] end } }
 
--------------------------------------------------------------------------------
--- Tabela: toda faixa soma no maximo 100% e so usa material conhecido
--------------------------------------------------------------------------------
-for _, q in ipairs({ 2, 3, 4 }) do
-    for _, c in ipairs({ 2, 4 }) do
-        for ilvl = 1, 90 do
-            local y, meta = DET.Lookup(q, c, ilvl)
-            if y then
-                local sum = 0
-                for _, e in ipairs(y) do
-                    ok(Mats.Is(e.id), "material conhecido")
-                    ok(e.min >= 1 and e.max >= e.min, "min/max coerentes")
-                    sum = sum + e.chance
-                end
-                ok(sum > 0.94 and sum <= 1.0001, "chances somam ate 100% (q" .. q .. " c" .. c .. " ilvl" .. ilvl .. ")")
-                ok(ilvl >= meta.from and ilvl <= meta.to, "faixa contem o nivel")
-            end
-        end
-    end
+EncantadorDB = { de = { keepMats = "x", tipMax = {} }, learn = 3, prices = "x", guard = "lixo" }
+local NS = T.load(base, { "Core.lua", "Data/Mats.lua", "Data/DETable.lua", "Prices.lua", "DE/Value.lua", "DE/Learn.lua" })
+local P, L, DE = NS.Prices, NS.Learn, NS.DE
+eq(NS.DB().de.keepMats, false, "opcao torta volta ao padrao") eq(NS.DB().de.tipMax, 5, "tipMax padrao")
+
+local ILLUSION, G_ETERNAL, L_BRILLIANT, NEXUS = 16204, 16203, 14344, 20725
+local function piece(t)
+    local out = { id = 500, quality = 2, classID = 4, ilvl = 60, equipLoc = "INVTYPE_CHEST", subclassID = 1, bind = 2, vendor = 0, link = "|Hitem:500::::::::60|h[x]|h" }
+    for k, v in pairs(t or {}) do out[k] = v end
+    return out
 end
-local y, meta = DET.Lookup(2, 4, 27)
-eq(y[1].id, 11083, "verde armadura 27: Soul Dust") near(y[1].chance, 0.75, 0.001, "75%")
-eq(y[2].id, 11082, "Greater Astral") eq(y[3].id, 11084, "Large Glimmering")
-eq(meta.group, "2a26", "chave da faixa")
-y = DET.Lookup(2, 2, 27)
-near(y[2].chance, 0.75, 0.001, "arma: essencia 75%")
-eq(DET.Lookup(2, 4, 4), nil, "nivel 4 nao desencanta")
-eq(DET.Lookup(1, 4, 30), nil, "branco nao")
-eq(DET.Lookup(2, 7, 30), nil, "so arma e armadura")
-eq(DET.Lookup(2, 4, nil), nil, "sem nivel")
-y, meta = DET.Lookup(3, 4, 58)
-eq(y[1].id, 14344, "azul 58: Large Brilliant")
-y, meta = DET.Lookup(4, 2, 35)
-eq(y[1].id, 11138, "epico 35 usa a tabela do azul") eq(meta.group, "4x31", "mas aprende separado")
-y, meta = DET.Lookup(4, 4, 60)
-eq(y[1].id, 20725, "epico 60: Nexus")
-y, meta = DET.Lookup(2, 4, 72)
-eq(meta.outside, true, "acima de 65: fora da tabela") eq(meta.group, "2a71", "faixa propria de 5 niveis") eq(meta.from, 71, "de 71")
-y, meta = DET.Lookup(2, 4, 65)
-eq(meta.outside, false, "65 ainda e tabela")
+local function why(t) local can, reason = DE.CanDisenchant(t) return tostring(can) .. " " .. tostring(reason) end
 
 -------------------------------------------------------------------------------
--- Precos
+-- O que desencanta
 -------------------------------------------------------------------------------
-eq(P.Get(11083), nil, "sem fonte: nil")
-eq(P.Net(10000), 9500, "5% da AH")
+eq(why(piece()), "true nil", "peito verde") eq(why({ quality = 2, classID = 4, ilvl = 60 }), "true nil", "forma curta")
+eq(why(nil), "false carregando", "nil") eq(why(T.SECRET), "false carregando", "secreto")
+eq(why(piece({ classID = 7 })), "false tipo", "material") eq(why(piece({ classID = T.SECRET })), "false tipo", "classe secreta") eq(why({}), "false tipo", "vazio")
+eq(why(piece({ quality = 1 })), "false qualidade_baixa", "branco") eq(why(piece({ quality = 5 })), "false qualidade_alta", "lendario")
+eq(why(piece({ quality = T.SECRET })), "false qualidade_baixa", "qualidade secreta")
+for _, loc in ipairs({ "", "INVTYPE_BODY", "INVTYPE_TABARD", "INVTYPE_BAG", "INVTYPE_QUIVER", "INVTYPE_AMMO", "INVTYPE_THROWN", "INVTYPE_NON_EQUIP", "INVTYPE_NON_EQUIP_IGNORE" }) do
+    eq(why(piece({ equipLoc = loc })), "false nao_equipa", "slot " .. loc)
+end
+eq(why(piece({ classID = 2, subclassID = 20, equipLoc = "INVTYPE_2HWEAPON" })), "false ferramenta", "vara de pesca")
+eq(why(piece({ classID = 2, subclassID = 14, equipLoc = "INVTYPE_WEAPON" })), "false ferramenta", "arma diversa")
+eq(why(piece({ subclassID = 20 })), "true nil", "subclasse 20 so vale pra arma")
+eq(why(piece({ quality = 1, classID = 7 })), "false tipo", "a primeira falha ganha")
+-- lista do Guard (outro modulo): torta, sem a lista, com o item
+NS.DB().guard = { cant = "x" } eq(why(piece()), "true nil", "cant torto")
+NS.DB().guard = { cant = { [500] = { link = "x" } } } eq(why(piece()), "false jogo_recusa", "o jogo ja recusou") eq(DE.Expected(piece()), nil, "recusado: sem valor")
+eq(why({ quality = 2, classID = 4, ilvl = 60 }), "true nil", "forma curta sem id") eq(why(piece({ id = T.SECRET })), "true nil", "id secreto")
+NS.DB().guard = nil
 
--- Auctionator
-Auctionator = { API = { v1 = {
-    GetAuctionPriceByItemID = function(caller, id) if id == 11083 then return 500 end end,
-    GetAuctionAgeByItemID = function() return 2 end,
-} } }
-local price, source, age = P.Get(11083)
-eq(price, 500, "Auctionator") eq(source, "auctionator", "fonte") eq(age, 48, "2 dias = 48 h")
-
--- Mercador ganha do Auctionator
-local now = NS.Now()
-MercadorNS = { Market = {
-    Info = function(id)
-        if id == 11083 then return { reference = 552, minBuyout = 543, median = 560, stamp = now - 6 * 3600, salesPerDay = 5659.5, quantity = 9014, stockDays = 1.6 } end
-        if id == 11082 then return { reference = 4498, minBuyout = 4497, stamp = now - 6 * 3600 } end
-        if id == 11084 then return { reference = 7980, minBuyout = 7980, stamp = now - 6 * 3600 } end
-        if id == 777 then error("Mercador quebrou") end
-    end,
-    AgeHours = function() return 6 end,
-} }
-price, source, age = P.Get(11083)
-eq(price, 552, "Mercador: referencia de venda") eq(source, "mercador", "fonte") near(age, 6, 0.01, "6 h")
-eq((P.Buy(11083)), 543, "comprar: menor preco listado")
-eq(P.Get(777), nil, "erro no Mercador nao vaza")
-local info = P.Info(11083)
-eq(info.quantity, 9014, "estoque") near(info.stockDays, 1.6, 0.001, "dias de estoque")
-
--- leitura propria fresca ganha
-eq(P.Record(11083, 530), true, "grava leitura")
-price, source = P.Get(11083)
-eq(price, 530, "leitura propria") eq(source, "scan", "fonte scan")
-eq(P.Record(11083, 0), false, "preco zero nao grava")
-eq(P.Record(11083, T.SECRET), false, "valor secreto nao grava")
--- leitura velha: volta o Mercador
-NS.DB().prices.own[11083].t = now - 30 * 3600
-price, source = P.Get(11083)
-eq(source, "mercador", "leitura com 30 h perde pro Mercador")
--- sem Mercador e sem Auctionator: a leitura velha serve
-NS.DB().prices.useMercador = false
-NS.DB().prices.useAuctionator = false
-price, source = P.Get(11083)
-eq(source, "antigo", "leitura velha como ultimo recurso") eq(price, 530, "preco velho")
-NS.DB().prices.useMercador = true
-NS.DB().prices.useAuctionator = true
-NS.DB().prices.own[11083] = nil
-
--- manual ganha de tudo
-P.SetManual(11083, 600)
-eq((P.Get(11083)), 600, "manual") eq(select(2, P.Get(11083)), "manual", "fonte manual")
-P.SetManual(11083, nil)
-eq((P.Get(11083)), 552, "tirou o manual")
-
--- vendedor: teto
-P.SetVendor(4470, 38)
-eq((P.Get(4470)), 38, "so vendedor") eq(select(2, P.Get(4470)), "vendedor", "fonte vendedor")
-P.SetVendor(11083, 100)
-eq((P.Get(11083)), 100, "vendedor mais barato que a AH manda")
-NS.DB().prices.vendor[11083] = nil
-
--- sinal PRECOS junta rajada
-local sig = 0
-NS.Listen("PRECOS", function() sig = sig + 1 end)
-P.Record(1, 10) P.Record(2, 10) P.Record(3, 10)
-T.advance(1)
-eq(sig, 1, "tres leituras, um sinal")
-ok(P.Describe("mercador", 6):find("6 h", 1, true) ~= nil, "descricao com idade")
-ok(#P.Status() >= 2, "linhas de status")
-
--- vendedor NPC
-GetMerchantNumItems = function() return 2 end
-GetMerchantItemLink = function(i) return i == 1 and "|Hitem:11291:0|h[Star Wood]|h" or "|Hitem:9999:0|h[Limitado]|h" end
-GetMerchantItemInfo = function(i) if i == 1 then return "Star Wood", 1, 4500, 1, -1 end return "Limitado", 1, 100, 1, 2 end
-T.fire("MERCHANT_SHOW")
-T.advance(0.5)
-eq(P.Vendor(11291), 4500, "preco do vendedor lido")
-eq(P.Vendor(9999), nil, "estoque limitado nao vira preco")
+local tab = DE.Table(2, 4, 60)
+eq(#tab, 3, "Table") tab[1].chance = 9 near(DE.Table(2, 4, 60)[1].chance, 0.75, 1e-9, "Table devolve copia") eq(DE.Table(1, 4, 60), nil, "Table nil")
 
 -------------------------------------------------------------------------------
 -- Valor esperado
 -------------------------------------------------------------------------------
-local bow = { id = 8183, quality = 2, classID = 2, ilvl = 27, equipLoc = "INVTYPE_RANGED", vendor = 2800,
-    link = "|Hitem:8183:0:0:0:0:0:0:0|h[Precision Bow]|h" }
-eq(DE.CanDisenchant(bow), true, "arco verde desencanta")
-local e = DE.Expected(bow)
--- arma 26-30: Soul 20% (1-2), G.Astral 75% (1-2), L.Glimmering 5% (1)
--- 552*0.2*1.5 + 4498*0.75*1.5 + 7980*0.05 = 165.6 + 5060.25 + 399 = 5624.85
-eq(e.value, 5625, "valor esperado bate com a conta")
-eq(e.net, 5343, "menos 5%")
-eq(e.priced, 3, "3 materiais com preco") eq(e.partial, false, "nada faltando") eq(e.samples, 0, "sem amostras")
-eq(#e.yields, 3, "3 linhas")
+local e = DE.Expected(piece())
+eq(e.value, 0, "sem preco: 0") eq(e.priced, 0, "nenhum preco") eq(e.total, 3, "3 materiais") eq(e.complete, false, "incompleto") eq(e.age, nil, "sem idade")
+P.SetManual(ILLUSION, 2400) P.SetManual(G_ETERNAL, 30000) P.SetManual(L_BRILLIANT, 19000)
+e = DE.Expected(piece())
+eq(e.value, 12650, "0,75*1,5*2400 + 0,20*1,5*30000 + 0,05*19000") eq(e.net, 12017, "menos 5%")
+eq(e.priced, 3, "3 com preco") eq(e.complete, true, "completo") eq(e.uncertain, false, "nivel de tabela") eq(e.samples, 0, "sem amostras") eq(e.age, 0, "manual: idade 0")
+eq(e.yields[1].id, ILLUSION, "po primeiro") eq(e.yields[1].price, 2400, "preco") eq(e.yields[1].source, "manual", "fonte") eq(e.yields[1].avg, 1.5, "media")
+ok(DE.Expected({ quality = 2, classID = 4, ilvl = 60 }) == e, "forma curta usa a mesma memoria")
+eq(DE.Expected(piece({ quality = 1 })), nil, "branco") eq(DE.Expected(piece({ ilvl = T.SECRET })), nil, "nivel secreto") eq(DE.Expected(piece({ ilvl = 0 })), nil, "nivel 0") eq(DE.Expected(nil), nil, "nil")
+eq(DE.Expected(piece({ ilvl = 70 })).uncertain, true, "70: incerto")
 
-local ok1, why = DE.CanDisenchant({ quality = 2, classID = 4, ilvl = 30, equipLoc = "INVTYPE_BODY" })
-eq(ok1, false, "camisa nao") eq(why, "slot", "motivo slot")
-ok1, why = DE.CanDisenchant({ quality = 1, classID = 4, ilvl = 30, equipLoc = "INVTYPE_CHEST" })
-eq(why, "qualidade", "branco: qualidade")
-ok1, why = DE.CanDisenchant({ quality = 2, classID = 7, ilvl = 30, equipLoc = "" })
-eq(why, "tipo", "material: tipo")
-ok1, why = DE.CanDisenchant(nil)
-eq(why, "dados", "sem dados")
-ok1, why = DE.CanDisenchant({ quality = 5, classID = 2, ilvl = 60, equipLoc = "INVTYPE_WEAPON" })
-eq(why, "qualidade", "lendario nao")
-eq(DE.Expected({ quality = 2, classID = 4, ilvl = 2 }), nil, "nivel baixo: nil")
+-- a memoria cai com PRECOS, OPCAO e APRENDIZADO
+P.SetManual(ILLUSION, 4800)
+eq(DE.Expected(piece()).value, 15350, "preco novo") P.SetManual(ILLUSION, 2400)
+NS.DB().de.keepMats = true NS.Emit("OPCAO", "de", "keepMats")
+e = DE.Expected(piece())
+eq(e.net, e.value, "materiais pra uso proprio: sem corte") eq(e.net, 12650, "12650")
+eq(select(3, DE.Risk(piece(), 0)), 60000, "risco tambem sem corte")
+NS.DB().de.keepMats = false NS.Emit("OPCAO", "de", "keepMats")
+eq(DE.Expected(piece()).net, 12017, "de volta")
 
--- material sem preco: parcial
-local chest = { id = 1, quality = 2, classID = 4, ilvl = 44, equipLoc = "INVTYPE_CHEST", vendor = 100 }
-e = DE.Expected(chest)
-eq(e.priced, 0, "nenhum preco") eq(e.partial, true, "parcial") eq(e.value, 0, "valor 0")
+-- azul 58 sem preco do Nexus: 99,5% basta
+e = DE.Expected(piece({ quality = 3, ilvl = 58 }))
+eq(e.complete, true, "0,995 e completo") eq(e.priced, 1, "1 de 2") eq(e.total, 2, "2 materiais") eq(e.value, 18905, "0,995 * 19000")
+-- arma verde sem preco da essencia: incompleto
+P.SetManual(G_ETERNAL, nil)
+e = DE.Expected(piece({ classID = 2, equipLoc = "INVTYPE_WEAPON" }))
+eq(e.complete, false, "falta a essencia de 75%") eq(e.priced, 2, "2 de 3")
+-- essencia sem preco: usa a menor * 3
+P.SetManual(16202, 10000)
+e = DE.Expected(piece())
+eq(e.value, 12650, "convertido da menor") eq(e.yields[2].source, "convertido", "fonte convertida")
+P.SetManual(16202, nil) P.SetManual(G_ETERNAL, 30000)
 
-eq(DE.SuffixOf("|Hitem:8183:0:0:0:0:0:1234:0|h[x]|h"), 1234, "sufixo")
-eq(DE.SuffixOf("|Hitem:8183:0:0:0:0:0:-12:0|h[x]|h"), -12, "sufixo negativo")
-eq(DE.SuffixOf("|Hitem:8183:::::::|h[x]|h"), 0, "sem sufixo")
-eq(DE.SuffixOf(nil), 0, "nil")
+-- idade: so a dos materiais que fazem 80% do valor
+P.SetManual(ILLUSION, nil) P.SetManual(G_ETERNAL, nil) P.SetManual(L_BRILLIANT, nil)
+mercador = { [ILLUSION] = { reference = 2400, stamp = NS.Now() - 5 * 3600 }, [G_ETERNAL] = { reference = 30000, stamp = NS.Now() - 9 * 3600 },
+    [L_BRILLIANT] = { reference = 100, stamp = NS.Now() - 90 * 3600 } }
+T.advance(6) DE.ClearCache()
+near(DE.Expected(piece()).age, 9, 0.01, "o fragmento barato de 90 h nao conta")
+-- o Mercador muda sem avisar: a memoria vence sozinha
+mercador[ILLUSION].reference = 4800
+T.advance(61)
+eq(DE.Expected(piece()).yields[1].price, 4800, "atualiza em 1 min")
+mercador = {} T.advance(6)
+P.SetManual(ILLUSION, 2400) P.SetManual(G_ETERNAL, 30000) P.SetManual(L_BRILLIANT, 19000)
+
+-------------------------------------------------------------------------------
+-- Melhor caso (parada da varredura)
+-------------------------------------------------------------------------------
+P.SetManual(NEXUS, 100000)
+local best = 0
+for _, c in ipairs({ 2, 4 }) do for ilvl = 1, 90 do best = math.max(best, DE.Expected({ quality = 2, classID = c, ilvl = ilvl }).net) end end
+eq(DE.BestCase({ 2 }), best, "maior de todos os niveis verdes") ok(best > 0, "tem valor")
+eq(DE.BestCase({ [4] = true, [2] = false }), P.Net(150000), "epico 61: 1,5 Nexus") eq(DE.BestCase(), P.Net(150000), "todas")
+eq(DE.BestCase({}), 0, "nenhuma") eq(DE.BestCase({ T.SECRET, 7, "x" }), 0, "lista ruim")
+P.SetManual(NEXUS, nil)
+
+-------------------------------------------------------------------------------
+-- Risco
+-------------------------------------------------------------------------------
+local loss, worst, top = DE.Risk(piece(), 0)
+eq(loss, 0, "custo 0: sem risco") eq(worst, 2280, "pior: 1 po") eq(top, 57000, "melhor: 2 essencias")
+eq((DE.Risk(piece(), 57001)), 1, "custo acima do melhor: perde sempre") near((DE.Risk(piece(), 57000)), 0.9, 1e-9, "so 2 essencias empatam")
+near((DE.Risk(piece(), 3000)), 0.375, 1e-9, "1 po: 75% * metade") near((DE.Risk(piece(), 5000)), 0.75, 1e-9, "qualquer po") eq((DE.Risk(piece(), 2280)), 0, "igual ao custo nao e perda")
+near((DE.Risk(piece({ quality = 3, ilvl = 58 }), 100)), 0.005, 1e-9, "sem preco vale 0")
+eq(select(2, DE.Risk(piece({ quality = 3, ilvl = 58 }), 100)), 0, "pior 0")
+eq((DE.Risk(piece(), nil)), 0, "sem custo") eq((DE.Risk(piece(), T.SECRET)), 0, "custo secreto") eq(DE.Risk(piece({ quality = 1 }), 5), nil, "nao desencanta")
+-- com amostras usa a distribuicao medida
+for _ = 1, 30 do L.Record(piece(), { [ILLUSION] = 2 }) end
+near((DE.Risk(piece(), 3000)), 0.875 * (11.25 / 52.5), 1e-9, "1 po ficou raro")
+e = DE.Expected(piece())
+eq(e.samples, 30, "30 amostras") ok(e.value < 12650, "valor caiu: nunca saiu essencia")
+-- dois materiais por desencante: a soma passa de 1, o risco nao
+for _ = 1, 200 do L.Record(piece(), { [ILLUSION] = 2, [L_BRILLIANT] = 1 }) end
+loss = DE.Risk(piece(), 50000)
+ok(loss > 0 and loss < 1, "risco continua entre 0 e 1") eq((DE.Risk(piece(), 1e9)), 1, "e no maximo 1")
+L.Purge()
+eq(DE.Expected(piece()).value, 12650, "apagou: volta a tabela")
 
 -------------------------------------------------------------------------------
 -- Veredito
 -------------------------------------------------------------------------------
-local v = DE.Verdict(bow, { cost = 3021 })
-eq(v.best, "de", "desencantar rende mais") eq(v.de, 5343, "valor de") eq(v.profit, 5343 - 3021, "lucro")
-eq(v.vendor, 2800, "vendedor")
--- AH paga bem mais: vender
-P.SetManual(8183, 20000)
-v = DE.Verdict(bow)
-eq(v.best, "ah", "AH rende mais") eq(v.ah, 19000, "AH liquido")
--- preso a alma: AH fora
-v = DE.Verdict(bow, { bound = true })
-eq(v.best, "de", "preso: nao vai pra AH") eq(v.ah, nil, "sem valor de AH")
--- AH so um pouco acima: nao compensa (margem 20%)
-P.SetManual(8183, 6000)     -- liquido 5700, menos de 5343 * 1.2
-v = DE.Verdict(bow)
-eq(v.best, "de", "AH dentro da margem: desencanta")
-P.SetManual(8183, nil)
--- vendedor paga mais
-local junk = { id = 2, quality = 2, classID = 4, ilvl = 27, equipLoc = "INVTYPE_CHEST", vendor = 9000 }
-v = DE.Verdict(junk)
-eq(v.best, "vendor", "vendedor paga mais")
-eq(DE.Verdict({ quality = 1, classID = 4, ilvl = 30, equipLoc = "INVTYPE_CHEST" }), nil, "nao desencanta: nil")
-v = DE.Verdict({ id = 3, quality = 2, classID = 2, ilvl = 27, equipLoc = "INVTYPE_WEAPON", vendor = 0,
-    link = "|Hitem:3:0:0:0:0:0:55:0|h[x]|h" })
-eq(v.vendor, nil, "sem preco de vendedor")
+local v = DE.Verdict(piece(), 3021)
+eq(v.best, "de", "desencantar") eq(v.de, 12017, "valor") eq(v.cost, 3021, "custo") eq(v.profit, 8996, "lucro") eq(v.reason, "materiais_valem_mais", "motivo") eq(v.vendor, nil, "vendedor 0 = nil") eq(v.ah, nil, "sem preco de AH")
+eq(v.expected.value, 12650, "leva o esperado")
+P.SetManual(500, 20000)
+v = DE.Verdict(piece())
+eq(v.best, "ah", "AH paga mais") eq(v.ah, 19000, "liquido") eq(v.ahSource, "manual", "fonte") eq(v.ahAge, 0, "idade") eq(v.profit, 19000, "sem custo") eq(v.cost, nil, "custo nil") eq(v.reason, "ah_vale_mais", "motivo")
+for _, t in ipairs({ { bind = 1 }, { bind = 4 }, { bound = true }, { bound = T.SECRET } }) do
+    v = DE.Verdict(piece(t))
+    eq(v.best, "de", "nao pode ir pra AH") eq(v.ah, nil, "sem AH") eq(v.ahSource, nil, "sem fonte")
+end
+v = DE.Verdict(piece({ link = "|Hitem:500:0:0:0:0:0:1234:0|h[x]|h" }))
+eq(v.ahSource, "manual (aprox.)", "sufixo aleatorio: preco aproximado")
+v = DE.Verdict(piece({ ilvl = 27, vendor = 30000 }))
+eq(v.best, "vendor", "vendedor paga mais") eq(v.vendor, 30000, "vendedor") eq(v.de, nil, "sem preco dos materiais") eq(v.reason, "vendedor_vale_mais", "motivo")
+v = DE.Verdict(piece({ vendor = 30000, bind = 1 }))
+eq(v.best, "vendor", "vendedor 3g acima do desencante 1g20") eq(v.de, 12017, "de") eq(v.profit, 30000, "3g")
+v = DE.Verdict(piece({ vendor = 12017, bind = 1 })) eq(v.best, "de", "empate: desencantar")
+v = DE.Verdict(piece({ ilvl = 27, vendor = 19000 })) eq(v.best, "ah", "empate: AH antes do vendedor")
+v = DE.Verdict(piece({ ilvl = 27, bind = 1 }), 50)
+eq(v.best, nil, "nada tem preco") eq(v.profit, nil, "sem lucro") eq(v.reason, "sem_preco", "motivo") eq(v.expected.priced, 0, "esperado vai junto")
+P.SetManual(500, nil)
+-- AH que quase nao vende precisa pagar o dobro
+mercador[500] = { reference = 20000, salesPerDay = 0.1 } T.advance(6)
+v = DE.Verdict(piece()) eq(v.best, "de", "vende pouco: nao basta") eq(v.ah, 19000, "mas o valor aparece") eq(v.profit, 12017, "lucro do que foi escolhido")
+mercador[500] = { reference = 26000, salesPerDay = 0.1 } T.advance(6) eq(DE.Verdict(piece()).best, "ah", "o dobro: AH")
+mercador[500] = { reference = 20000, salesPerDay = 0.2 } T.advance(6) eq(DE.Verdict(piece()).best, "ah", "0,2 por dia ja conta normal")
+mercador[500] = { reference = 20000, salesPerDay = 0.1 } T.advance(6) eq(DE.Verdict(piece({ ilvl = 27 })).best, "ah", "unica opcao: AH")
+mercador[500] = nil T.advance(6)
+-- preco so de vendedor NPC nao e venda na AH
+NS.DB().prices.vendor[500] = 90000 T.advance(6)
+eq(DE.Verdict(piece()).ah, nil, "o que o NPC cobra nao e valor de AH")
+NS.DB().prices.vendor[500] = nil T.advance(6)
+
+v = DE.Verdict(piece({ equipLoc = "INVTYPE_BODY", vendor = 40 })) eq(v.best, "vendor", "camisa: vendedor") eq(v.de, nil, "nao desencanta") eq(v.expected, nil, "sem esperado")
+v = DE.Verdict(nil) eq(v.best, nil, "nil") eq(v.reason, "sem_preco", "nil: motivo") eq(DE.Verdict(T.SECRET).best, nil, "secreto")
+v = DE.Verdict(piece({ id = T.SECRET, link = T.SECRET, vendor = T.SECRET, bind = T.SECRET }), T.SECRET) eq(v.best, "de", "campos secretos sao pulados") eq(v.cost, nil, "custo secreto")
 
 -------------------------------------------------------------------------------
--- Aprendizado
+-- Sufixo e texto
 -------------------------------------------------------------------------------
-eq(L.Samples(2, 2, 27), 0, "sem amostras")
-eq(L.Record(bow, { [2589] = 3 }), false, "loot sem material nao grava")
-eq(L.Record({ quality = 1, classID = 2, ilvl = 27 }, { [11083] = 1 }), false, "item que nao desencanta nao grava")
--- 75 desencantes que so deram Soul Dust x2 (bem diferente da tabela)
-for _ = 1, 75 do L.Record(bow, { [11083] = 2 }) end
-eq(L.Samples(2, 2, 27), 75, "75 amostras")
-eq(L.Total(), 75, "total")
-local ys, m2, n = L.Yields(2, 2, 27)
-eq(n, 75, "amostras no retorno")
-local soul
-for _, yy in ipairs(ys) do if yy.id == 11083 then soul = yy end end
--- (0.2*1.5*25 + 150) / 100 = 1.575
-near(soul.avg, 1.575, 0.0001, "media puxada pro que foi visto")
-near(soul.chance, (0.2 * 25 + 75) / 100, 0.0001, "chance puxada")
-e = DE.Expected(bow)
-ok(e.value < 5625, "valor caiu: o jogador nunca viu essencia")
-eq(e.samples, 75, "amostras no esperado")
--- material fora da tabela aparece
-L.Record(bow, { [10940] = 4 })
-ys = L.Yields(2, 2, 27)
-local strange
-for _, yy in ipairs(ys) do if yy.id == 10940 then strange = yy end end
-ok(strange ~= nil and strange.avg > 0, "material que a tabela nao previa entra")
-eq(ys[1].id, 10940, "ordenado: po mais baixo primeiro")
--- desligado: volta a tabela pura
-NS.DB().learn.on = false
-e = DE.Expected(bow)
-eq(e.value, 5625, "aprendizado desligado: tabela pura")
-NS.DB().learn.on = true
--- historico do item
-local it = L.Item(8183)
-eq(it.n, 76, "item visto 76 vezes") eq(it.mats[11083], 150, "150 Soul Dust")
-eq(L.Item(42), nil, "item nunca visto")
--- fora da tabela: peso menor
-local hi = { id = 9, quality = 2, classID = 4, ilvl = 72, equipLoc = "INVTYPE_CHEST" }
-for _ = 1, 5 do L.Record(hi, { [16204] = 6 }) end
-ys = L.Yields(2, 4, 72)
-local ill
-for _, yy in ipairs(ys) do if yy.id == 16204 then ill = yy end end
--- (0.75*3.5*5 + 30) / 10 = 4.3125
-near(ill.avg, 4.3125, 0.0001, "fora da tabela: 5 amostras ja pesam metade")
--- banco torto nao quebra
-NS.DB().learn.groups["2w26"] = "lixo"
-ok(L.Yields(2, 2, 27) ~= nil, "grupo torto e ignorado")
-eq(L.Record(bow, { [11083] = 1 }), true, "e regravado limpo")
-L.Reset()
-eq(L.Total(), 0, "zerado")
-
-eq(DE.YieldText({ id = 11083, chance = 0.75, min = 1, max = 2 }), "Soul Dust 75% (1-2)", "texto do material")
-eq(DE.YieldText({ id = 20725, chance = 0.005, min = 1, max = 1 }), "Nexus Crystal 0.5% (1)", "meio por cento")
+eq(DE.SuffixOf("|Hitem:8183:0:0:0:0:0:1234:0|h[x]|h"), 1234, "sufixo") eq(DE.SuffixOf("|Hitem:8183:0:0:0:0:0:-12:0|h[x]|h"), -12, "negativo")
+eq(DE.SuffixOf("|Hitem:8183:::::::|h[x]|h"), 0, "sem sufixo") eq(DE.SuffixOf("x"), 0, "sem item") eq(DE.SuffixOf(nil), 0, "nil") eq(DE.SuffixOf(T.SECRET), 0, "secreto")
+eq(DE.YieldText({ id = 11083, chance = 0.75, min = 1, max = 2 }), "Soul Dust 75% (1-2)", "texto") eq(DE.YieldText({ id = NEXUS, chance = 0.005, min = 1, max = 1 }), "Nexus Crystal 0,5% (1)", "meio por cento")
+eq(DE.YieldText({ id = 11083 }), "Soul Dust 0%", "sem numeros") eq(DE.YieldText(nil), "?", "nil")
+NS.DB().ui.lang = "en" eq(DE.YieldText({ id = NEXUS, chance = 0.005, min = 1, max = 1 }), "Nexus Crystal 0.5% (1)", "ingles")
 
 T.done("de")
