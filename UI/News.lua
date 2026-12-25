@@ -18,6 +18,10 @@ local News = {}
 NS.UI.News = News
 
 News.LIST = {
+    { v = "0.1.3", date = "25/12/2026", items = {
+        { kind = "novo", text = "Tour: um passeio curto por tudo que o Encantador faz. O botão Tour, no alto da janela, mostra de novo." },
+        { kind = "melhor", text = "Um botão só para os convites no alto da janela." },
+    } },
     { v = "0.1.2", date = "25/12/2026", items = {
         { kind = "novo", text = "Confirmar sozinho: o Encantador responde por você quando o jogo pergunta se pode substituir o encantamento.", setting = "nod.on" },
         { kind = "novo", text = "Destaque da troca: o item do cliente aparece no meio da tela com o encantamento pedido. Um clique encanta.", setting = "trade.spot" },
@@ -263,6 +267,43 @@ end
 -- Cartao de primeira vez, por cima da pagina
 -------------------------------------------------------------------------------
 local cover, cardPage
+local tour, lastParent, offered          -- passo do tour (nil = fora dele)
+
+-- Tour: uma volta curta por tudo, com o mesmo cartao. Cada passo abre a tela dele.
+local TOUR = {
+    -- o primeiro nao tem tela: aparece por cima de onde a janela abriu
+    { title = "Bem-vindo ao Encantador", lines = {
+        "Pedidos, encantar, desencantar e compras numa janela só.",
+        "Este tour mostra tudo em um minuto. Pode pular: o botão Tour, no alto da janela, mostra de novo." } },
+    { page = "pedidos", title = "Pedidos", lines = {
+        "Quem pede encantamento no chat aparece à esquerda, com um aviso na tela.",
+        "Clique no cliente para ver o pedido e os materiais. O + de uma receita põe no pedido dele." } },
+    { page = "pedidos", title = "Na troca", lines = {
+        "Quando o cliente põe o item na troca, um quadro aceso aparece no meio da tela: um clique encanta.",
+        "Se o jogo perguntar se pode substituir o encantamento, eu confirmo por você. Shift não confirma." } },
+    { page = "desencantar", sub = "fila", title = "Desencantar", lines = {
+        "A fila junta o que vale a pena desencantar nas suas bolsas. Um clique, um item.",
+        "Peça boa, de conjunto ou que vale mais vendida fica de fora, com o motivo." } },
+    { page = "compras", sub = "desencantar", title = "Casa de leilões", lines = {
+        "Na casa de leilões, a aba Desencantar acha itens baratos que rendem mais em material do que custam.",
+        "A compra é sempre em dois cliques seus: Conferir e Comprar." } },
+    { page = "encantar", sub = "itens", title = "Encantar", lines = {
+        "Escolha o encantamento, depois o item, e clique em Encantar.",
+        "Converter essências e Ofício ficam nas abas ao lado." } },
+    { page = "compras", sub = "materiais", title = "Compras", lines = {
+        "O + Lista de um encantamento soma os materiais e desconta o que já está nas bolsas.",
+        "Com a casa de leilões aberta, um clique procura tudo que falta." } },
+    { page = "mensagens", sub = "comandos", title = "Comandos e mensagens", lines = {
+        "Quem sussurrar !fiery recebe os materiais, um por linha, e o seu preço. Ponha o preço de cada um aqui.",
+        "Em Textos você muda tudo que vai para os clientes." } },
+    { page = "historico", sub = "pagamentos", title = "Histórico", lines = {
+        "As gorjetas das trocas entram sozinhas, com o ouro por hora.",
+        "Clique num cliente ou num pedido para ver a história dele." } },
+    { page = "opcoes", title = "Opções", lines = {
+        "O essencial fica à vista; o ajuste fino está em Mais opções. A busca acha qualquer opção.",
+        "Pronto! O ? mostra a dica de cada tela, e o botão Tour refaz este passeio." } },
+}
+News.TOUR = TOUR
 
 local function OldData()
     local import = NS.Import
@@ -286,19 +327,34 @@ local function CardOf(page)
     return CARDS[page]
 end
 
+-- finished = foi ate o fim (as dicas de tela nao precisam mais aparecer)
+local function EndTour(finished)
+    if not tour then return end
+    tour = nil
+    local ui = NS.DB().ui
+    ui.tourDone = true
+    if finished then
+        local main = NS.UI.Main
+        for _, p in ipairs(main and main.PAGES or {}) do ui.closed[p.key] = true end
+    end
+    cardPage = nil
+    if cover then cover:Hide() end
+end
+
 local function Dismiss()
+    if tour then return EndTour(false) end
     if cardPage then NS.DB().ui.closed[cardPage] = true end
     cardPage = nil
     if cover then cover:Hide() end
 end
 
 local function LayoutCard()
-    if not (cover and cardPage) then return end
+    if not (cover and (cardPage or tour)) then return end
     local card = cover.card
     local w = max(260, min(560, (cover:GetWidth() or 0) - 24))
     card:SetWidth(w)
     local inner = w - 28
-    card.title:Wrap(inner)
+    card.title:Wrap(tour and inner - 64 or inner)
     for _, l in ipairs(card.lines) do l:Wrap(inner - 18) end
     card.buttons:SetWidth(inner)
     card.buttons:Layout()
@@ -341,7 +397,12 @@ local function BuildCard(parent)
         dot:SetSize(5, 5)
         card.bullets[i] = dot
     end
+    card.step = Kit.Text(card.body, 11, "dim", "RIGHT")
+    card.step:SetPoint("TOPRIGHT")
     card.buttons = Kit.Flow(card.body, 400, 8)
+    card.next = card.buttons:Add(Kit.Button(card.buttons, "Próximo", nil, 26, function() News.TourGo(1) end, nil, "primary"))
+    card.back = card.buttons:Add(Kit.Button(card.buttons, "Voltar", nil, 26, function() News.TourGo(-1) end))
+    card.skip = card.buttons:Add(Kit.Button(card.buttons, "Pular o tour", nil, 26, function() EndTour(false) end, "O botão Tour, no alto da janela, mostra de novo."))
     card.ok = card.buttons:Add(Kit.Button(card.buttons, "Entendi", nil, 26, Dismiss, "O ? no alto da janela mostra de novo.", "primary"))
     card.import = card.buttons:Add(Kit.Button(card.buttons, "Trazer meus dados", nil, 26, function()
         Dismiss()
@@ -351,10 +412,82 @@ local function BuildCard(parent)
     cover:HookScript("OnSizeChanged", NS.Wrap(LayoutCard))
 end
 
+local function Fill(title, lines)
+    local c = cover.card
+    c.title:SetText(tostring(title or ""))
+    for i, l in ipairs(c.lines) do
+        local t = lines[i]
+        l:SetText(type(t) == "string" and t or "")
+        l:SetShown(type(t) == "string")
+        c.bullets[i]:SetShown(type(t) == "string")
+    end
+    local on = tour ~= nil
+    c.step:SetShown(on)
+    c.next:SetShown(on)
+    c.back:SetShown(on and tour > 1)
+    c.skip:SetShown(on and tour < #TOUR)
+    c.ok:SetShown(not on)
+    c.import:SetShown(not on and OldData())
+    if on then
+        c.step:SetText(NS.T("%d de %d", tour, #TOUR))
+        c.next:SetLabel(tour < #TOUR and "Próximo" or "Concluir")
+    end
+    cover:Show()
+    LayoutCard()
+end
+
+local function ShowStep(parent)
+    local step = TOUR[tour]
+    if not cover or cover:GetParent() ~= parent then BuildCard(parent) end
+    cardPage = nil
+    if step.page then NS.DB().ui.closed[step.page] = true end      -- a dica desta tela ja foi dada aqui
+    Fill(step.title, step.lines)
+    return true
+end
+
+-- Abre a tela do passo; a propria tela chama News.Card, que desenha o cartao.
+local function GoStep()
+    local step, main = tour and TOUR[tour], NS.UI.Main
+    if not step or not main then return false end
+    if step.page then NS.Safe(main.Open, step.page, step.sub) end
+    if tour and lastParent then ShowStep(lastParent) end        -- mesma tela, passo novo: a tela nao chama de novo
+    return tour ~= nil
+end
+
+-- delta 1 = proximo (no ultimo, conclui), -1 = voltar
+function News.TourGo(delta)
+    if not tour then return false end
+    local to = tour + (delta or 1)
+    if to > #TOUR then
+        EndTour(true)
+        return false
+    end
+    tour = to < 1 and 1 or to
+    return GoStep()
+end
+
+-- O botao Tour: do comeco, quando quiser.
+function News.Tour()
+    tour = 1
+    return GoStep()
+end
+function News.TourStep() return tour end
+
 -- Chamado por Main ao mostrar uma pagina. force = o jogador clicou no "?".
 -- Devolve true se o cartao ficou na tela.
 function News.Card(parent, page, force)
     if type(page) ~= "string" then return false end
+    lastParent = parent
+    if force then
+        tour = nil                              -- o ? e a dica desta tela, nao o tour
+    elseif tour then
+        if TOUR[tour].page == nil or TOUR[tour].page == page then return ShowStep(parent) end
+        EndTour(false)                          -- o jogador foi para outra tela: o tour sai do caminho
+    elseif not offered and NS.DB().ui.tourDone ~= true then
+        offered = true                          -- primeira vez: o tour se oferece uma vez
+        tour = 1
+        return ShowStep(parent)
+    end
     local card = CardOf(page)
     if not card or (not force and NS.DB().ui.closed[page] == true) then
         cardPage = nil
@@ -363,19 +496,17 @@ function News.Card(parent, page, force)
     end
     if not cover or cover:GetParent() ~= parent then BuildCard(parent) end
     cardPage = page
-    local c = cover.card
-    c.title:SetText(tostring(card.title or ""))
-    for i, l in ipairs(c.lines) do
-        local t = card.lines[i]
-        l:SetText(type(t) == "string" and t or "")
-        l:SetShown(type(t) == "string")
-        c.bullets[i]:SetShown(type(t) == "string")
-    end
-    c.import:SetShown(OldData())
-    cover:Show()
-    LayoutCard()
+    Fill(card.title, card.lines)
     return true
 end
+-- idioma ou letra mudou com o cartao na tela: o texto muda de altura
+local function Relay()
+    if not (cover and cover:IsShown()) then return end
+    if tour and lastParent then ShowStep(lastParent) else LayoutCard() end
+end
+NS.Listen("IDIOMA", function() Relay() NS.After(0, Relay) end)
+NS.Listen("OPCAO", function(_, section) if section == "ui" then Relay() NS.After(0, Relay) end end)
+
 function News.CardShown() return cover ~= nil and cover:IsShown() and cardPage or nil end
 News.DismissCard = Dismiss
 
@@ -487,6 +618,38 @@ NS.On("PLAYER_REGEN_ENABLED", function() if NS.loggedIn and not tried then NS.Af
 NS.Slash("novidades", function() News.Open() end, "mostra o que mudou em cada versão")
 
 NS.Locale.Add({
+    ["Tour: um passeio curto por tudo que o Encantador faz. O botão Tour, no alto da janela, mostra de novo."] = "Tour: a short walk through everything Encantador does. The Tour button at the top of the window shows it again.",
+    ["Um botão só para os convites no alto da janela."] = "A single button for invites at the top of the window.",
+    ["Clique num cliente ou num pedido para ver a história dele."] = "Click a customer or an order to see its story.",
+    ["Bem-vindo ao Encantador"] = "Welcome to Encantador",
+    ["Pedidos, encantar, desencantar e compras numa janela só."] = "Orders, enchanting, disenchanting and shopping in one window.",
+    ["Este tour mostra tudo em um minuto. Pode pular: o botão Tour, no alto da janela, mostra de novo."] = "This tour shows everything in a minute. You can skip it: the Tour button at the top of the window shows it again.",
+    ["Quem pede encantamento no chat aparece à esquerda, com um aviso na tela."] = "Whoever asks for an enchant in chat shows on the left, with a notice on screen.",
+    ["Clique no cliente para ver o pedido e os materiais. O + de uma receita põe no pedido dele."] = "Click the customer to see the order and materials. The + on a recipe adds it to their order.",
+    ["Na troca"] = "In a trade",
+    ["Quando o cliente põe o item na troca, um quadro aceso aparece no meio da tela: um clique encanta."] = "When the customer puts the item in the trade, a glowing frame shows in the middle of the screen: one click enchants.",
+    ["Se o jogo perguntar se pode substituir o encantamento, eu confirmo por você. Shift não confirma."] = "If the game asks whether to replace the enchant, I confirm for you. Holding Shift does not confirm.",
+    ["A fila junta o que vale a pena desencantar nas suas bolsas. Um clique, um item."] = "The queue gathers what is worth disenchanting in your bags. One click, one item.",
+    ["Peça boa, de conjunto ou que vale mais vendida fica de fora, com o motivo."] = "Good gear, set pieces and items worth more when sold stay out, with the reason.",
+    ["Casa de leilões"] = "Auction house",
+    ["Na casa de leilões, a aba Desencantar acha itens baratos que rendem mais em material do que custam."] = "At the auction house, the Disenchant tab finds cheap items that give more in materials than they cost.",
+    ["A compra é sempre em dois cliques seus: Conferir e Comprar."] = "Buying always takes two clicks of yours: Check and Buy.",
+    ["Escolha o encantamento, depois o item, e clique em Encantar."] = "Pick the enchant, then the item, and click Enchant.",
+    ["Converter essências e Ofício ficam nas abas ao lado."] = "Convert essences and Crafting are in the tabs beside it.",
+    ["O + Lista de um encantamento soma os materiais e desconta o que já está nas bolsas."] = "The + List on an enchant adds up the materials and takes off what is already in your bags.",
+    ["Com a casa de leilões aberta, um clique procura tudo que falta."] = "With the auction house open, one click searches for everything missing.",
+    ["Comandos e mensagens"] = "Commands and messages",
+    ["Quem sussurrar !fiery recebe os materiais, um por linha, e o seu preço. Ponha o preço de cada um aqui."] = "Whoever whispers !fiery gets the materials, one per line, and your price. Set each price here.",
+    ["Em Textos você muda tudo que vai para os clientes."] = "In Texts you change everything that goes to customers.",
+    ["As gorjetas das trocas entram sozinhas, com o ouro por hora."] = "Tips from trades are recorded by themselves, with gold per hour.",
+    ["O essencial fica à vista; o ajuste fino está em Mais opções. A busca acha qualquer opção."] = "The essentials are in sight; fine tuning is under More options. The search finds any option.",
+    ["Pronto! O ? mostra a dica de cada tela, e o botão Tour refaz este passeio."] = "Done! The ? shows each screen's tip, and the Tour button runs this walk again.",
+    ["Próximo"] = "Next",
+    ["Voltar"] = "Back",
+    ["Concluir"] = "Finish",
+    ["Pular o tour"] = "Skip the tour",
+    ["%d de %d"] = "%d of %d",
+    ["O botão Tour, no alto da janela, mostra de novo."] = "The Tour button at the top of the window shows it again.",
     ["Destaque da troca: o item do cliente aparece no meio da tela com o encantamento pedido. Um clique encanta."] = "Trade spotlight: the customer's item shows in the middle of the screen with the enchant asked for. One click enchants.",
     ["Confirmar sozinho: o Encantador responde por você quando o jogo pergunta se pode substituir o encantamento."] = "Confirm for me: Encantador answers for you when the game asks whether to replace the enchant.",
     ["Ícone próprio do Encantador."] = "Encantador has its own icon.",

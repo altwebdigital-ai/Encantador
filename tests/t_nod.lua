@@ -21,8 +21,7 @@ local function pop(which) clicks = {} StaticPopup_Show(which) T.advance(0.1) ret
 
 eq(pop("REPLACE_ENCHANT"), "REPLACE_ENCHANT1", "substituir: confirma") eq(pop("TRADE_REPLACE_ENCHANT"), "TRADE_REPLACE_ENCHANT1", "na troca")
 eq(pop("BIND_ENCHANT"), "BIND_ENCHANT1", "prender ao encantar") ok(#T.printed > 0, "avisa no chat")
-for _, w in ipairs({ "EQUIP_BIND", "LOOT_BIND", "USE_BIND", "CONFIRM_LOOT_ROLL" }) do eq(pop(w), nil, "desligado de fabrica: " .. w) end
-o.loot = true eq(pop("LOOT_BIND"), "LOOT_BIND1", "ligado: confirma") o.loot = false
+for _, w in ipairs({ "EQUIP_BIND", "LOOT_BIND", "USE_BIND", "CONFIRM_LOOT_ROLL", "ACTION_WILL_BIND_ITEM" }) do eq(pop(w), nil, "nao e de encantar: " .. w) end
 for _, w in ipairs({ "DELETE_ITEM", "DELETE_GOOD_ITEM", "CONFIRM_PURCHASE", "ABANDON_QUEST", "ENCANTADOR_CONFIRM", "TRADE_POTENTIAL_BIND_ENCHANT_X" }) do eq(pop(w), nil, "nunca: " .. w) end
 shift = true eq(pop("REPLACE_ENCHANT"), nil, "Shift segura") shift = false
 button:Disable() eq(pop("REPLACE_ENCHANT"), nil, "botao desligado") button:Enable() button:Hide() eq(pop("REPLACE_ENCHANT"), nil, "botao escondido") button:Show()

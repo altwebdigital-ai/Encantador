@@ -353,10 +353,6 @@ do  -- Troca -----------------------------------------------------------------
     O("check", "nod.replace", "Substituir encantamento", "Replace enchant", "No seu item e na troca. Encanto lançado pelo Encantador segue as regras de cima.", "On your item and in a trade. Enchants cast by Encantador follow the rules above.", { dep = "nod.on" })
     O("check", "nod.bind", "Encantar prende o item", "Enchanting binds the item", "Quando o jogo avisa que o item vai ficar preso a você.", "When the game warns the item will become bound to you.", { dep = "nod.on" })
     O("check", "nod.key", "Espaço na janela de Encantamento", "Space in the Enchanting window", "Ali o jogo só aceita tecla: aperte Espaço para substituir. Não vale em combate.", "There the game only accepts a key: press Space to replace. Not in combat.", { dep = "nod.on" })
-    O("check", "nod.equip", "Prende ao vestir", "Binds when equipped", "Confirma ao vestir um item que prende.", "Confirms equipping an item that binds.", { dep = "nod.on" })
-    O("check", "nod.loot", "Prende ao saquear", "Binds when looted", "Confirma ao pegar um item que prende.", "Confirms picking up an item that binds.", { dep = "nod.on" })
-    O("check", "nod.use", "Prende ao usar", "Binds when used", "Confirma ao usar um item que prende.", "Confirms using an item that binds.", { dep = "nod.on" })
-    O("check", "nod.roll", "Disputa de item que prende", "Roll on an item that binds", "Confirma a disputa por um item que prende ao saquear.", "Confirms rolling for an item that binds on pickup.", { dep = "nod.on" })
     O("check", "nod.chat", "Avisar no chat", "Tell me in chat", "Uma linha a cada confirmação.", "One line per confirmation.", { dep = "nod.on" })
     S("Página Encantar", "Enchant page")
     O("choice", "apply.source", "Itens que aparecem", "Items shown", "De onde vêm os itens para encantar.", "Where the items to enchant come from.",
@@ -1842,7 +1838,7 @@ svc.inInstance relay.on svc.chDefense svc.chServices svc.chWorld svc.chOther svc
 svc.alert svc.lifetime svc.dedupe svc.keepHours svc.tradeTop svc.useTarget svc.autoAsked svc.jobFromTrade svc.popupNewest svc.popupWhisper hl.all hl.text hl.bar hl.alpha hl.block hl.icon people.useGlobal
 svc.autoGeneral svc.skipCities svc.bypassMax svc.toRaid svc.inviteDelay svc.reinvite svc.trimRealm svc.accept svc.acceptOnly svc.msgDelay svc.welcomeManual svc.welcomeWhisper svc.welcomeHelp svc.orderOnJoin svc.delayOrder mark.float
 trade.spotOnlyAsked trade.count trade.whenOff trade.autoOrder trade.useMine trade.expense trade.announce apply.autoConfirm apply.closeGame apply.q1 apply.q2 apply.q3 apply.q4 apply.d1 apply.d2 apply.d3 apply.d4
-nod.equip nod.loot nod.use nod.roll nod.chat fila.snooze fila.chat guard.maxIlvl guard.enchanted guard.onlyBound guard.margin guard.confirmValue learn.weight de.keepMats de.tipKey de.tipMax de.tipID de.tipIlvl de.tipTitle de.tipRange de.tipDist de.tipZero de.tipSources de.tipReal de.tipAll
+nod.chat fila.snooze fila.chat guard.maxIlvl guard.enchanted guard.onlyBound guard.margin guard.confirmValue learn.weight de.keepMats de.tipKey de.tipMax de.tipID de.tipIlvl de.tipTitle de.tipRange de.tipDist de.tipZero de.tipSources de.tipReal de.tipAll
 ah.sound ah.weapon ah.armor ah.minSales ah.maxStockDays ah.pages ah.perMinute ah.quoteSeconds char:compras.useBags prices.useAux prices.baitPct prices.useVendor
 msg.plainMats msg.plainEnchants msg.lower msg.shortMoney msg.greetBook msg.whisperMats msg.spamWarn msgPag.route msgPag.emote msgPag.debounce answers.cmdsGroup answers.cmdsOwn answers.common.preco answers.common.mats answers.common.pode answers.guild answers.whisperReply answers.invite answers.addOrder answers.delay answers.stdPrice char:ads.auto char:ads.lfw log.max log.keep log.clearOnClose
 ]]):gmatch("%S+") do EXTRA[name] = true end

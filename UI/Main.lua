@@ -19,7 +19,7 @@ NS.UI.Main = Main
 
 NS.Defaults("ui", {
     opacity = 1, awayOn = false, away = 0.5, locked = false, esc = "fecha",
-    hideCombat = true, moreOptions = {},
+    hideCombat = true, moreOptions = {}, tourDone = false,
     page = "pedidos", colLeft = 230, colMid = 330, slotsFolded = false,
     sub = {}, closed = {}, saved = {}, scaleAuto = false,
 })
@@ -127,9 +127,9 @@ local WHY = {
 
 local function AutoText()
     local e = Estado()
-    if not e.autoInvite then return "Auto: não" end
-    if e.pause or Call("Chat", "Working") == false then return "Auto: pausado" end
-    return "Auto: sim"
+    if not e.autoInvite then return "Convite automático: não" end
+    if e.pause or Call("Chat", "Working") == false then return "Convite automático: pausado" end
+    return "Convite automático: sim"
 end
 
 local function Duration(seconds)
@@ -251,16 +251,15 @@ local function LayoutTop()
     local width = row:GetWidth() or 0
     if width < 100 then return end
     local e = Estado()
-    local auto, pause, gold = AutoText(), e.pause and "Retomar convites" or "Pausar convites", GoldText()
+    local auto, gold = AutoText(), GoldText()
     local mode = head.mode
     local modeW = TextWidth(MODE[Mode()]) + 2 * NS.Kit.PlatePad(9999, 24) + 17
     local level = (win:GetWidth() or WIDTH) < NARROW and 1 or 0
     while true do
         Dress(head.gold, level >= 1 and "" or gold, "coin")
-        Dress(head.pause, level >= 2 and "" or pause, e.pause and "play" or "pause")
-        Dress(head.auto, level >= 3 and "" or auto, "group")
-        local rest = head.gold:GetWidth() + head.pause:GetWidth() + head.auto:GetWidth() + 16 + 24
-        if level >= 3 or rest + modeW <= width then
+        Dress(head.auto, level >= 2 and "" or auto, "group")
+        local rest = head.gold:GetWidth() + head.auto:GetWidth() + 16 + 18
+        if level >= 2 or rest + modeW <= width then
             mode:SetWidth(max(80, min(modeW, width - rest)))
             break
         end
@@ -268,7 +267,7 @@ local function LayoutTop()
     end
     head.level = level
     local x = 16
-    for _, b in ipairs({ mode, head.auto, head.pause }) do
+    for _, b in ipairs({ mode, head.auto }) do
         b:ClearAllPoints()
         b:SetPoint("LEFT", row, "LEFT", x, 0)
         x = x + b:GetWidth() + 6
@@ -299,6 +298,8 @@ local function LayoutBottom()
         x = x + b:GetWidth() + gap
     end
     Put(head.lock, 6)
+    Dress(head.tour, narrow and "" or "Tour", "play")
+    Put(head.tour, 6)
     Put(head.adMenu, 1)
     Dress(head.ad, narrow and "" or "Anunciar", "send")
     Put(head.ad, 6)
@@ -349,7 +350,6 @@ local function RefreshHeader()
     head.dot:SetFill(Mode() == "desligado" and "grey" or (works == false or e.pause) and "amber" or "green", 1)
     head.mode:Refresh()
     head.auto:SetOn(e.autoInvite == true)
-    head.pause:SetOn(e.pause == true)
     head.lock:SetOn(UI().locked == true)
     LayoutTop()
     LayoutBottom()
@@ -411,7 +411,12 @@ local function BuildHeader()
         lines[#lines + 1] = works == false and (WHY[why] or WHY.desligado) or "Agora: ouvindo o chat."
         return lines
     end)
+    -- um botao so para os convites: em pausa, o clique retoma; senao liga e desliga
     head.auto = Kit.Button(row1, "", 80, 24, function()
+        if Estado().autoInvite and Estado().pause then
+            if NS.Chat and NS.Chat.SetPause then NS.Safe(NS.Chat.SetPause, false) else Estado().pause = false NS.Emit("TRABALHO") end
+            return
+        end
         local on = not Estado().autoInvite
         if NS.Group and NS.Group.SetAuto then
             NS.Safe(NS.Group.SetAuto, on)
@@ -421,22 +426,12 @@ local function BuildHeader()
         end
     end)
     head.auto:SetTip("Convite automático", function()
-        local lines = { "Ligado: quem pede um encantamento que você faz é convidado sozinho." }
-        if AutoText() == "Auto: pausado" then
+        local lines = { "Ligado: quem pede um encantamento que você faz é convidado sozinho.", "Desligado: você convida no clique. Pausar por um tempo: Opções > Geral." }
+        if AutoText() == "Convite automático: pausado" then
             lines[2] = Estado().pause and "Pausado agora: os convites estão em pausa." or "Pausado agora: o atendimento está parado."
         end
         return lines
     end)
-    head.pause = Kit.Button(row1, "", 80, 24, function()
-        local on = not Estado().pause
-        if NS.Chat and NS.Chat.SetPause then
-            NS.Safe(NS.Chat.SetPause, on)
-        else
-            Estado().pause = on
-            NS.Emit("TRABALHO")
-        end
-    end)
-    head.pause:SetTip("Pausar convites", { "Nenhum convite sai sozinho enquanto estiver em pausa.", "Os pedidos continuam entrando na lista." })
     head.gold = Kit.Button(row1, "", 80, 24, function(self, mouse)
         if mouse == "RightButton" then
             Kit.Menu(self, GoldMenu)
@@ -458,6 +453,8 @@ local function BuildHeader()
         return UI().locked and "Janelas travadas: não andam nem mudam de tamanho. Clique para soltar."
             or "Janelas soltas: arraste pelo título. Clique para travar."
     end)
+    head.tour = Kit.Button(row2, "", 60, 24, function() if NS.UI.News and NS.UI.News.Tour then NS.Safe(NS.UI.News.Tour) end end)
+    head.tour:SetTip("Tour", "Um passeio curto por tudo que o Encantador faz. Pode pular quando quiser.")
     head.adMenu = Kit.IconButton(row2, "down", 22, "Escolher onde anunciar", function(self) Kit.Menu(self, AdMenu) end)
     head.ad = Kit.Button(row2, "", 80, 24, function(self, mouse)
         if mouse == "RightButton" then Kit.Menu(self, AdMenu) else AdNext() end
@@ -847,6 +844,9 @@ NS.Slash("escala", function(arg)
 end, "tamanho das janelas (60 a 160, ou auto)")
 
 NS.Locale.Add({
+    ["Tour"] = "Tour",
+    ["Um passeio curto por tudo que o Encantador faz. Pode pular quando quiser."] = "A short walk through everything Encantador does. Skip it whenever you like.",
+    ["Desligado: você convida no clique. Pausar por um tempo: Opções > Geral."] = "Off: you invite with a click. To pause for a while: Options > General.",
     ["Pedidos"] = "Orders", ["Desencantar"] = "Disenchant", ["Encantar"] = "Enchant", ["Compras"] = "Shopping",
     ["Histórico"] = "History", ["Mensagens"] = "Messages", ["Opções"] = "Options",
     ["Clientes, pedidos e materiais"] = "Customers, orders and materials",
@@ -864,7 +864,7 @@ NS.Locale.Add({
     ["Atendimento desligado."] = "Service is off.",
     ["Parado: você está numa masmorra ou campo de batalha."] = "Stopped: you are in a dungeon or battleground.",
     ["Parado: só atende com esta janela aberta."] = "Stopped: it only serves while this window is open.",
-    ["Auto: não"] = "Auto: no", ["Auto: pausado"] = "Auto: paused", ["Auto: sim"] = "Auto: yes",
+    ["Convite automático: não"] = "Auto invite: no", ["Convite automático: pausado"] = "Auto invite: paused", ["Convite automático: sim"] = "Auto invite: yes",
     ["%d min"] = "%d min", ["%d h %02d min"] = "%d h %02d min",
     ["Sessão %s · %s/h"] = "Session %s · %s/h", ["Sessão %s"] = "Session %s",
     ["Nesta sessão"] = "This session", ["Hoje"] = "Today", ["Este personagem"] = "This character", ["Conta toda"] = "Whole account",

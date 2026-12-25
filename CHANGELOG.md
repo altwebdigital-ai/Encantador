@@ -1,5 +1,15 @@
 # Encantador - Changelog
 
+## 0.1.3
+
+- Tour: na primeira vez, um passeio curto por tudo que o add-on faz, no mesmo
+  cartão das dicas (Próximo, Voltar, Pular). O botão Tour, no alto da janela,
+  mostra de novo quando quiser.
+- Confirmar sozinho ficou só com o que é de encantar (substituir o
+  encantamento e encantar prende o item).
+- Cabeçalho: um botão só para os convites ("Convite automático"); em pausa, o
+  clique retoma. A pausa continua em Opções > Geral.
+
 ## 0.1.2
 
 - Confirmar sozinho (a função do AutoNod, reescrita aqui): responde "substituir

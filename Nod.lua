@@ -1,6 +1,7 @@
 -- Encantador - confirma sozinho as perguntas do jogo que atrapalham encantar
--- ("substituir o encantamento?", "isto vai prender o item"...). Mesma ideia do
--- add-on AutoNod, reescrita aqui. Comportamento em docs/spec/autonod.md.
+-- ("substituir o encantamento?", "encantar vai prender o item"). So as de
+-- encantar: vestir, saquear, usar e disputar item nao sao assunto deste add-on.
+-- Mesma ideia do add-on AutoNod, reescrita aqui (docs/spec/autonod.md).
 --
 -- Clica no primeiro botao da caixa do jogo um quadro depois que ela aparece.
 -- Shift apertado = nao confirma. A pergunta de substituir pela janela de
@@ -18,19 +19,16 @@ NS.Nod = Nod
 local type, tostring, pcall = type, tostring, pcall
 
 NS.Defaults("nod", {
-    on = true, replace = true, bind = true, key = true,
-    equip = false, loot = false, use = false, roll = false, chat = true,
+    on = true, replace = true, bind = true, key = true, chat = true,
 })
 
 local GROUP = {
     REPLACE_ENCHANT = "replace", TRADE_REPLACE_ENCHANT = "replace",
-    BIND_ENCHANT = "bind", ACTION_WILL_BIND_ITEM = "bind",
-    EQUIP_BIND = "equip", LOOT_BIND = "loot", USE_BIND = "use", CONFIRM_LOOT_ROLL = "roll",
+    BIND_ENCHANT = "bind",
 }
 local PROTECTED = "REPLACE_TRADESKILL_ENCHANT"
 local KEY = "SPACE"
-local LABEL = { replace = "substituir o encantamento", bind = "prender o item ao encantar", equip = "prender ao vestir",
-    loot = "prender ao saquear", use = "prender ao usar", roll = "disputar item que prende" }
+local LABEL = { replace = "substituir o encantamento", bind = "prender o item ao encantar" }
 
 local function DB() return NS.DB().nod end
 
@@ -155,8 +153,6 @@ end)
 
 NS.Locale.Add({
     ["substituir o encantamento"] = "replace the enchant", ["prender o item ao encantar"] = "bind the item when enchanting",
-    ["prender ao vestir"] = "bind on equip", ["prender ao saquear"] = "bind on pickup", ["prender ao usar"] = "bind on use",
-    ["disputar item que prende"] = "roll on an item that binds",
     ["Confirmei sozinho: %s. Shift apertado não confirma."] = "Confirmed for you: %s. Holding Shift does not confirm.",
     ["Aperte %s para substituir o encantamento."] = "Press %s to replace the enchant.",
     ["O AutoNod está ligado: deixo as confirmações com ele. Desligue-o na lista de add-ons para usar as do Encantador."] = "AutoNod is enabled: I leave the confirmations to it. Disable it in the add-on list to use Encantador's.",

@@ -524,6 +524,7 @@ local function Spy(mod, fn, ret)
 end
 
 Load(MODULES)
+NS.DB().ui.tourDone = true      -- o tour tem o bloco dele mais abaixo
 NoErr("carregar tudo")
 for f in pairs(missing) do T.say("  (sem " .. f .. " nesta rodada)") end
 
@@ -660,10 +661,10 @@ do
     ok(Hover(mode):find("Atendimento desligado.", 1, true), "a dica diz o estado")
     NS.Chat.SetMode("sempre") T.advance(0.2) ok(Hover(Find(win, "Atendendo sempre")):find("ouvindo o chat", 1, true), "ouvindo")
     -- auto e pausa
-    Find(win, "Auto: não"):Click() T.advance(0.2) eq(char.estado.autoInvite, true, "auto ligado") ok(Find(win, "Auto: sim"), "Auto: sim")
-    Find(win, "Pausar convites"):Click() T.advance(0.2) eq(char.estado.pause, true, "pausa") ok(Find(win, "Auto: pausado"), "auto mostra pausado")
-    ok(Hover(Find(win, "Auto: pausado")):find("em pausa", 1, true), "e o porque")
-    Find(win, "Retomar convites"):Click() Find(win, "Auto:"):Click() T.advance(0.2) eq(char.estado.autoInvite, false, "auto desligado")
+    Find(win, "Convite automático: não"):Click() T.advance(0.2) eq(char.estado.autoInvite, true, "auto ligado") ok(Find(win, "Convite automático: sim"), "Convite automático: sim")
+    NS.Chat.SetPause(true) T.advance(0.2) eq(char.estado.pause, true, "pausa") ok(Find(win, "Convite automático: pausado"), "auto mostra pausado") ok(not Find(win, "Pausar convites"), "um botao so")
+    ok(Hover(Find(win, "Convite automático: pausado")):find("em pausa", 1, true), "e o porque")
+    Find(win, "Convite automático:"):Click() T.advance(0.2) eq(char.estado.pause, false, "em pausa, o clique retoma") eq(char.estado.autoInvite, true, "e continua ligado") Find(win, "Convite automático:"):Click() T.advance(0.2) eq(char.estado.autoInvite, false, "auto desligado")
     -- ouro
     local total = NS.Ledger.Total NS.Ledger.Total = function(s) return s == "sessao" and 120000 or 340000 end
     local per = NS.Ledger.PerHour NS.Ledger.PerHour = function() return 30000, { elapsed = 4000, state = "ok" } end
@@ -751,7 +752,7 @@ do
     T.fire("PLAYER_REGEN_DISABLED") T.combat = true
     eq(win:IsShown(), true, "opcao desligada: fica")
     NS.Char().estado.autoInvite = true NS.Emit("TRABALHO") NS.Emit("PEDIDOS") NS.Emit("OPCAO", "mark", "state") Kit.SetFontScale(1.2) Settle()
-    ok(Find(win, "Auto: sim"), "cabecalho atualiza em combate")
+    ok(Find(win, "Convite automático: sim"), "cabecalho atualiza em combate")
     eq(Main.Close(), false, "nao fecha") eq(Main.Minimize(true), false, "nao minimiza") eq(EncantadorEsc:IsShown(), false, "Esc solto em combate")
     Main.Open("historico") eq(Main.Page(), "historico", "pagina sem botao seguro troca")
     Main.Open("mensagens") eq(Main.Page(), "historico", "pagina nao montada espera")
@@ -798,7 +799,7 @@ end
 -- Chaves salvas que NAO sao ajuste: estado, listas e memoria (com o dono).
 local INTERNAL = {}
 for key in ([[
-    ui.pos ui.sizes ui.minimized ui.page ui.colLeft ui.colMid ui.slotsFolded ui.sub ui.closed minimap.angle news.seen news.tip
+    ui.pos ui.sizes ui.minimized ui.page ui.colLeft ui.colMid ui.slotsFolded ui.sub ui.closed ui.tourDone ui.moreOptions minimap.angle news.seen news.tip
     sound.saved prices.seen prices.vendor catalogo.recipes learn.rows learn.items learn.imported learn.since guard.never guard.keep guard.cant
     ah.view ah.sortKey ah.sortDesc ah.list ah.bought ah.lastScan ah.mailSeen shop.lists
     words.seeded words.trigger words.invite words.filter words.specific words.aliases msg.text answers.commands answers.seeded answers.prices answers.words
@@ -1162,6 +1163,30 @@ do
     for _, lang in ipairs({ "pt", "en" }) do for _, fs in ipairs({ 0.7, 1, 1.6 }) do NS.RunSlash("lang " .. lang) Kit.SetFontScale(fs) Settle() Layout(w, "novidades " .. lang .. fs) end end NS.RunSlash("lang pt") Kit.SetFontScale(1) Settle()
     Find(w, "Outra dica"):Click() Find(w, "Mostrar em Opções"):Click() eq(News.IsShown(), false, "fecha") eq(Main.Page(), "opcoes", "e mostra a opcao") eq(NS.DB().ui.sub.opcoes, "troca", "a certa")
     NS.RunSlash("novidades") eq(News.IsShown(), true, "/enc novidades") News.Close()
+    -- tour: mesmo cartao, passo a passo, cada passo na tela dele; o botao refaz
+    do
+        local ui = NS.DB().ui
+        ui.tourDone, ui.closed = false, {}
+        Main.Open("pedidos") Settle() Find(win, "Tour"):Click() Settle()
+        eq(News.TourStep(), 1, "comeca no primeiro") ok(Text(win, "Bem-vindo ao Encantador") and Text(win, "1 de " .. #News.TOUR), "cartao do tour") ok(not Find(win, "Voltar"), "sem Voltar no primeiro") ok(not Find(win, "Entendi"), "sem Entendi no tour")
+        for i = 2, #News.TOUR do
+            Find(win, "Próximo"):Click() Settle()
+            eq(News.TourStep(), i, "passo " .. i) eq(Main.Page(), News.TOUR[i].page, "abre a tela do passo " .. i) ok(Text(win, i .. " de " .. #News.TOUR), "conta " .. i)
+            for _, lang in ipairs(i % 3 == 0 and { "en", "pt" } or {}) do NS.RunSlash("lang " .. lang) Settle() Layout(win, "tour " .. i .. lang) end
+        end
+        Kit.SetFontScale(1.6) Settle() Layout(win, "tour letra grande") Kit.SetFontScale(1) Settle()
+        Find(win, "Voltar"):Click() Settle() eq(News.TourStep(), #News.TOUR - 1, "volta um") Find(win, "Próximo"):Click() Settle()
+        ok(not Find(win, "Pular o tour"), "no ultimo nao tem Pular") Find(win, "Concluir"):Click() Settle()
+        eq(News.TourStep(), nil, "acabou") eq(ui.tourDone, true, "anotado") eq(News.CardShown(), nil, "cartao some")
+        for _, p in ipairs(Main.PAGES) do eq(ui.closed[p.key], true, "dica de " .. p.key .. " nao repete") end
+        -- pular: nao insiste, mas as dicas das telas que faltaram continuam
+        ui.tourDone, ui.closed = false, {} Find(win, "Tour"):Click() Settle() Find(win, "Pular o tour"):Click() Settle()
+        eq(News.TourStep(), nil, "pulou") eq(ui.tourDone, true, "nao oferece de novo") eq(ui.closed.historico, nil, "dica do historico ainda vale")
+        -- trocar de tela no meio encerra o tour sem travar
+        Find(win, "Tour"):Click() Settle() Find(win, "Próximo"):Click() Settle() Main.Open("historico") Settle() eq(News.TourStep(), nil, "saiu do caminho") eq(Main.Page(), "historico", "a tela escolhida abre")
+        News.DismissCard() for _, p in ipairs(Main.PAGES) do ui.closed[p.key] = true end
+        for _, st in ipairs(News.TOUR) do ok(NS.Locale.en[st.title] or st.title == "Encantar" or st.title == "Pedidos" or st.title == "Desencantar" or st.title == "Compras" or st.title == "Histórico" or st.title == "Opções", "titulo em ingles: " .. st.title) for _, l in ipairs(st.lines) do ok(NS.Locale.en[l], "passo em ingles: " .. l) end ok(#st.lines <= 3, "passo curto") end
+    end
     -- cartoes de todas as paginas
     for _, p in ipairs(Main.PAGES) do for _, lang in ipairs({ "pt", "en" }) do for _, fs in ipairs({ 1, 1.6 }) do
         NS.DB().ui.lang = lang NS.Emit("IDIOMA", lang) Kit.SetFontScale(fs) if fs == 1.6 then win:SetSize(780, 420) end
@@ -1190,12 +1215,12 @@ do
 
     -- aviso de versao
     eq(News.Compare("0.1.0", "0.1.0"), 0, "igual") eq(News.Compare("0.1.9", "0.1.10"), -1, "numero, nao texto") eq(News.Compare("1.0.0", "0.9.9"), 1, "maior") eq(News.Compare("x", "0.1.0"), nil, "torto") eq(News.Compare("99999.1.1", "0.1.0"), nil, "exagero")
-    Start(nil, function() G2.guild = true end) eq(G2.prefix, "EncVer", "prefixo") eq(#G2.addon, 0, "espera 15 s") T.advance(13) eq(G2.addon[1], "EncVer|H:0.1.2|GUILD", "ola na guilda") eq(#G2.addon, 1, "so nela")
-    G2.group = true T.fire("GROUP_ROSTER_UPDATE") T.advance(3) eq(G2.addon[2], "EncVer|H:0.1.2|PARTY", "ola ao entrar no grupo") T.fire("GROUP_ROSTER_UPDATE") T.advance(3) eq(#G2.addon, 2, "uma vez so")
+    Start(nil, function() G2.guild = true end) eq(G2.prefix, "EncVer", "prefixo") eq(#G2.addon, 0, "espera 15 s") T.advance(13) eq(G2.addon[1], "EncVer|H:0.1.3|GUILD", "ola na guilda") eq(#G2.addon, 1, "so nela")
+    G2.group = true T.fire("GROUP_ROSTER_UPDATE") T.advance(3) eq(G2.addon[2], "EncVer|H:0.1.3|PARTY", "ola ao entrar no grupo") T.fire("GROUP_ROSTER_UPDATE") T.advance(3) eq(#G2.addon, 2, "uma vez so")
     local function Hear(...) T.fire("CHAT_MSG_ADDON", "EncVer", ...) end
-    T.printed = {} Hear("H:0.0.5", "GUILD", "Velho Amigo") Hear("H:0.0.5", "GUILD", "Outro Velho") T.advance(9) eq(#G2.addon, 3, "responde uma vez") eq(G2.addon[3], "EncVer|V:0.1.2|GUILD", "com a versao") eq(#T.printed, 0, "sem avisar nada")
+    T.printed = {} Hear("H:0.0.5", "GUILD", "Velho Amigo") Hear("H:0.0.5", "GUILD", "Outro Velho") T.advance(9) eq(#G2.addon, 3, "responde uma vez") eq(G2.addon[3], "EncVer|V:0.1.3|GUILD", "com a versao") eq(#T.printed, 0, "sem avisar nada")
     Hear("H:0.0.5", "GUILD", "Mais Um") T.advance(1) eq(#G2.addon, 3, "no maximo uma a cada 10 s") T.advance(12)
-    Hear("H:0.0.5", "GUILD", "Mais Um") Hear("V:0.1.2", "GUILD", "Rapido Demais") T.advance(9) eq(#G2.addon, 3, "outro ja respondeu: calo")
+    Hear("H:0.0.5", "GUILD", "Mais Um") Hear("V:0.1.3", "GUILD", "Rapido Demais") T.advance(9) eq(#G2.addon, 3, "outro ja respondeu: calo")
     Hear("V:0.2.0", "GUILD", "Novo Amigo") Hear("V:0.3.0", "GUILD", "Novo Amigo") eq(#T.printed, 1, "avisa versao nova uma vez") ok(T.printed[1]:find("0.2.0", 1, true), "qual")
     for _, bad in ipairs({ { T.SECRET, "GUILD", "A" }, { "H:0.0.1", T.SECRET, "A" }, { "H:0.0.1", "WHISPER", "A" }, { "H:0.0.1", "CHANNEL", "A" }, { "lixo", "GUILD", "A" }, { nil, "GUILD", "A" }, { "H:0.0.1", "GUILD", T.SECRET } }) do Hear(bad[1], bad[2], bad[3]) end
     T.fire("CHAT_MSG_ADDON", T.SECRET, "H:0.0.1", "GUILD", "A") T.advance(9) NoErr("mensagem torta ou secreta") for _, m in ipairs(G2.addon) do ok(m:find("GUILD", 1, true) or m:find("PARTY", 1, true), "so guilda e grupo") end
@@ -1234,11 +1259,15 @@ do
     Load(BARE)
     Torture("sem modulos")
     Main.Open("opcoes", "troca") Settle() Find(win, "Barra de encantamentos"):Click() eq(NS.DB().trade.bar, true, "grava mesmo sem o modulo") Main.Open("opcoes", "geral") Settle() Find(win, "Pausar convites", true):Click() eq(NS.Char().estado.pause, true, "por personagem tambem")
-    Find(win, "Desligar tudo"):Click() eq(NS.Char().estado.mode, "desligado", "desligar sem modulos") Find(win, "Auto:"):Click() eq(NS.Char().estado.autoInvite, true, "cabecalho sem o Group") NoErr("sem modulos")
+    Find(win, "Desligar tudo"):Click() eq(NS.Char().estado.mode, "desligado", "desligar sem modulos") Find(win, "Convite automático:"):Click() eq(NS.Char().estado.autoInvite, true, "cabecalho sem o Group") NoErr("sem modulos")
     -- primeira abertura em combate: avisa e nao monta nada
     Load(MODULES) T.combat = true eq(NS.Toggle(), false, "nao abre") eq(Main.Window(), nil, "nem monta") eq(Main.Minimize(true), false, "nem minimiza") NoErr("abrir em combate") T.combat = false eq(NS.Toggle(), true, "depois abre")
+    -- primeira vez de verdade: o tour se oferece por cima da tela que abriu, sem tirar o jogador dela
+    Main.Close() Load(MODULES) NS.DB().ui.tourDone = false Main.Open("opcoes") Settle() win = Main.Window()
+    eq(News.TourStep(), 1, "oferece na primeira abertura") eq(Main.Page(), "opcoes", "sem trocar de tela") ok(Text(win, "Bem-vindo ao Encantador"), "boas-vindas")
+    Find(win, "Pular o tour"):Click() Settle() Main.Close() Main.Open("opcoes") Settle() eq(News.TourStep(), nil, "nao oferece de novo")
     -- a primeira abertura da sessao ja vai direto numa opcao la embaixo
-    Main.Close() Load(MODULES) for _, p in ipairs(Main.PAGES) do NS.DB().ui.closed[p.key] = true end
+    Main.Close() Load(MODULES) for _, p in ipairs(Main.PAGES) do NS.DB().ui.closed[p.key] = true end NS.DB().ui.tourDone = true
     Main.OpenSetting("hl.icon") Settle() win = Main.Window()
     local star = Text(win, "Estrela") ok(star:GetTop() < win:GetTop() - 100 and star:GetBottom() > win:GetBottom() + 30, "primeira abertura: a opcao esta a vista") Layout(win, "primeira abertura") NoErr("primeira abertura")
     -- apagar tudo de verdade
