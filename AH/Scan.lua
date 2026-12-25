@@ -1,21 +1,22 @@
 -- Encantador - motor da aba "Desencantar" da casa de leiloes. Sem tela: a aba
--- (UI/AHTab.lua) so le e chama.
+-- (UI/AHTab.lua) e a pagina Compras so leem e chamam. Contrato: docs/arq/30-ah.md.
 --
--- 1. PROCURAR (clique): uma busca de categoria (armas e armaduras, verdes e
---    azuis, do mais barato pro mais caro). Cada linha da resposta traz o item,
---    o nivel dele e o menor preco. A conta e: materiais esperados x preco
---    de venda, menos 5% da AH, menos o preco pedido = lucro estimado.
---    Para de pedir paginas quando o mais barato da pagina ja custa mais que
---    o melhor desencante possivel (dali pra frente nada da lucro).
--- 2. CONFERIR (clique na linha): busca aquele item ao vivo e monta uma
---    cotacao do leilao mais barato, valida por alguns segundos.
--- 3. COMPRAR (segundo clique): confere de novo que e o MESMO leilao pelo MESMO
---    preco e so entao chama PlaceBid. Nada e comprado sem esse clique.
--- O que foi comprado fica anotado com o custo, pra fila de desencantar marcar
--- "comprado pra desencantar" e o historico mostrar o lucro de verdade.
+-- 1. PROCURAR (clique): "completa" le armas e armaduras do mais barato pro mais
+--    caro; "rapida" le so a lista salva e os candidatos do Mercador; "lista" so
+--    a lista. Conta de cada linha: materiais esperados x preco de venda, menos
+--    a taxa da AH, menos o preco pedido = lucro ESTIMADO.
+-- 2. CONFERIR (clique na linha): busca aquele item ao vivo, refaz a conta com o
+--    link de verdade de cada leilao e monta uma cotacao de poucos segundos.
+-- 3. COMPRAR (outro clique): confere que e o MESMO leilao pelo MESMO preco e so
+--    entao chama PlaceBid, uma vez. Nada e buscado ou comprado sem clique, um
+--    clique compra no maximo um leilao, e nada e tentado de novo sozinho.
 --
--- O snipe do Mercador se pausa sozinho quando outra busca acontece; aqui so
--- esperamos se ele estiver no meio de uma compra.
+-- As respostas da AH nao dizem de quem e a busca. Por isso: esperamos o
+-- Mercador e o Auctionator terminarem, e uma busca que nao e nossa no meio da
+-- leitura para tudo ("outra busca").
+--
+-- Estado interno (S): job = leitura em andamento, check = conferencia, quote =
+-- cotacao na tela, buy = compra esperando resposta. So um dos quatro por vez.
 
 local ADDON, NS = ...
 NS = NS or _G.EncantadorNS or {}
@@ -24,695 +25,2141 @@ _G.EncantadorNS = NS
 local Scan = {}
 NS.Scan = Scan
 
-NS.Defaults("scan", {
-    minProfit = 2000,       -- lucro minimo por item, em cobre (20s)
-    minROI = 20,            -- retorno minimo sobre o preco pago, em %
-    budget = 0,             -- preco maximo por item (0 = sem teto)
-    green = true, blue = true, epic = false,
-    weapons = true, armor = true,
-    onlyPriced = true,      -- esconde item cujo material nao tem preco
-    maxStockDays = 0,       -- esconde se o material mais lento leva mais que isto pra vender (0 = desligado)
-    maxPages = 40,          -- paginas da busca, no maximo
+local DEFAULTS = {
+    q2 = true, q3 = true, q4 = false,   -- qualidades procuradas
+    weapon = true, armor = true,
+    minProfit = 2000,       -- lucro minimo por item, em cobre
+    minROI = 20,            -- retorno minimo, em %
+    maxPrice = 0,           -- maximo por item (0 = sem limite)
+    maxLoss = 100,          -- maior chance aceita de perder dinheiro, em %
+    minSales = 0,           -- o material principal vende isto por dia
+    maxStockDays = 0,       -- o material mais lento leva ate isto pra vender (0 = desligado)
     quoteSeconds = 8,       -- validade da cotacao
-    sound = true,           -- som ao terminar com achados
-    bought = {},            -- historico: { t, id, name, ilvl, quality, cost, net }
-    pending = {},           -- [itemID] = { custo, custo, ... } ainda nao desencantados
-})
+    budget = 0,             -- maximo por sessao (0 = sem limite)
+    pages = 30, perMinute = 60,
+    sound = true, tab = true,
+    view = "achados", sortKey = "profit", sortDesc = true,
+    list = {},              -- [chave] = { id, ilvl, suffix, max, name, quality, added, src }
+    bought = {},            -- compras, da mais velha pra mais nova
+    lastScan = {},          -- { t, seen, found, mode, pages }
+}
+NS.Defaults("ah", DEFAULTS)
 
-local floor = math.floor
+local floor, max, min, huge = math.floor, math.max, math.min, math.huge
 local WEAPON, ARMOR = 2, 4
-local PAGE_TIMEOUT, DETAIL_TIMEOUT, PURCHASE_TIMEOUT = 10, 10, 12
-local MAX_BOUGHT = 500
+local BROWSE_TIMEOUT, CHECK_TIMEOUT, BUY_TIMEOUT, BATCH_TIMEOUT = 10, 10, 12, 6
+local BUSY_TIMEOUT = 30
+local SLICE, SLICE_WAIT = 100, 0.02
+local REVALUE_SLICE = 300
+local KEYS_PER_BATCH, KEYS_MAX, KEY_PAGES, CHECK_PAGES = 100, 500, 4, 3
+local GAP_MIN, GAP_MAX, KEPT_FOR_CLICKS = 0.3, 2, 5
+local FOREIGN_ROWS = 20
+local MAX_DROPS = 5
+local OLD_PRICE = 72                    -- horas
+local LIST_MAX, BOUGHT_MAX = 500, 500
+local KEEP_DAYS = 30 * 24 * 3600
+local EPSILON = 1e-9
+
+-- limites das opcoes numericas: { minimo, maximo }
+local RANGE = {
+    minProfit = { 0, 1e9 }, minROI = { 0, 500 }, maxPrice = { 0, 1e10 }, maxLoss = { 0, 100 }, minSales = { 0, 1e6 },
+    maxStockDays = { 0, 1e4 }, quoteSeconds = { 5, 15 }, budget = { 0, 1e11 }, pages = { 1, 100 }, perMinute = { 20, 90 },
+}
 
 local S = {
-    ahOpen = false, phase = "idle",     -- idle | browse | detail | purchase
-    status = "", rows = {}, byKey = {}, seen = 0, pages = 0, done = false,
-    pending = nil, quote = nil, selected = nil, ceiling = 0, ticker = nil,
-    spent = 0, buys = 0,
+    ahOpen = false, text = "", stopReason = nil, startedAt = 0,
+    rows = {}, byKey = {}, found = 0, done = 0, total = 0, pages = 0, kind = nil,
+    job = nil, check = nil, quote = nil, buy = nil, next = nil, ticker = nil,
+    listRows = {}, absent = {},
+    spent = 0, doubt = 0, skip = {}, unsure = {},
 }
-Scan.state = S
 
-local function Opt() return NS.DB().scan end
+-------------------------------------------------------------------------------
+-- Leitura segura
+-------------------------------------------------------------------------------
+local function Num(v)
+    if v == nil or NS.IsSecret(v) or type(v) ~= "number" then return nil end
+    if v ~= v or v == huge or v == -huge then return nil end
+    return v
+end
+
+local function Positive(v)
+    v = Num(v)
+    if not v then return nil end
+    v = floor(v + 0.5)
+    return v >= 1 and v or nil
+end
+
+local function ID(v)
+    v = Num(v)
+    return v and v >= 1 and v == floor(v) and v or nil
+end
+
+local function Text(v)
+    if NS.IsSecret(v) or type(v) ~= "string" or v == "" then return nil end
+    return v
+end
+
+local function Table(v)
+    if NS.IsSecret(v) or type(v) ~= "table" then return nil end
+    return v
+end
+
+local function Sec()
+    local db = NS.DB()
+    if type(db.ah) ~= "table" then db.ah = NS.Copy(DEFAULTS) end
+    return db.ah
+end
+
+local function Opt(key)
+    local range = RANGE[key]
+    return min(range[2], max(range[1], Num(Sec()[key]) or DEFAULTS[key]))
+end
+
+local function On(key)
+    local v = Sec()[key]
+    if type(v) ~= "boolean" then return DEFAULTS[key] end
+    return v
+end
+
 local function AH() return _G.C_AuctionHouse end
 local function clock() return NS.Clock() end
+
+-- chama uma funcao do jogo; erro ou valor secreto viram nil
+local function Ask(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, v = pcall(fn, ...)
+    if not ok or NS.IsSecret(v) then return nil end
+    return v
+end
+
+local function Me()
+    local realm = GetRealmName and Text(GetRealmName()) or "?"
+    return tostring(Text(NS.Player()) or "?") .. "-" .. realm
+end
+
+-------------------------------------------------------------------------------
+-- Texto e sinal
+-------------------------------------------------------------------------------
+local CountFound
+
+local function Notify()
+    -- lendo a AH inteira: menos avisos, cada um refaz a contagem
+    NS.Debounce("scan.sinal", S.job and 0.3 or 0.1, function()
+        S.found = CountFound()
+        NS.Emit("SCAN")
+    end)
+end
+
+local function Say(text, ...)
+    S.text = NS.T(text, ...)
+    Notify()
+    return S.text
+end
+
+local function Refuse(text, ...)
+    return false, Say(text, ...)
+end
+
+local function BuysChanged()
+    NS.Debounce("scan.compras", 0.1, function() NS.Emit("COMPRAS_DE") end)
+    Notify()
+end
+
+-------------------------------------------------------------------------------
+-- Dados de item chegando: lotes de 50 a cada 0.25 s, desiste apos 10 s sem
+-- progresso. fn() devolve true quando conseguiu o que queria; quem nao
+-- conseguiu continua esperando o evento do jogo.
+-------------------------------------------------------------------------------
+local Load = { wait = {}, queue = {}, head = 1, asked = {}, count = 0, running = false, last = 0 }
+local LOAD_BATCH, LOAD_EVERY, LOAD_GIVE_UP = 50, 0.25, 10
+
+local function Arrive(rawID)
+    local id = ID(rawID)
+    local waiting = id and Load.wait[id]
+    if not waiting then return end
+    local left = {}
+    for _, fn in ipairs(waiting) do
+        local ok, done = NS.Safe(fn)
+        if ok and not done then left[#left + 1] = fn end
+    end
+    if #left == 0 then
+        Load.wait[id] = nil
+        Load.count = Load.count - 1
+        Load.last = clock()
+    else
+        Load.wait[id] = left
+    end
+end
+
+local function RequestItem(id)
+    if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+end
+
+local function Pump()
+    -- o que foi pedido na rodada passada pode ter chegado sem evento
+    local asked = Load.asked
+    Load.asked = {}
+    for _, id in ipairs(asked) do Arrive(id) end
+    local n = 0
+    while n < LOAD_BATCH and Load.head <= #Load.queue do
+        local id = Load.queue[Load.head]
+        Load.head = Load.head + 1
+        if Load.wait[id] then
+            RequestItem(id)
+            Load.asked[#Load.asked + 1] = id
+            n = n + 1
+        end
+    end
+    if Load.head > #Load.queue then Load.queue, Load.head = {}, 1 end
+    if n > 0 then Load.last = clock() end
+    if Load.count == 0 or clock() - Load.last >= LOAD_GIVE_UP then
+        Load.running = false
+        Notify()
+        return
+    end
+    NS.After(LOAD_EVERY, Pump)
+end
+
+local function Need(id, fn)
+    local waiting = Load.wait[id]
+    if not waiting then
+        waiting = {}
+        Load.wait[id] = waiting
+        Load.count = Load.count + 1
+        Load.queue[#Load.queue + 1] = id
+    elseif not Load.running then
+        Load.queue[#Load.queue + 1] = id
+    end
+    waiting[#waiting + 1] = fn
+    if not Load.running then
+        Load.running, Load.last = true, clock()
+        NS.After(0, Pump)
+    end
+end
+
+NS.On("GET_ITEM_INFO_RECEIVED", function(_, id) Arrive(id) end)
+NS.On("ITEM_KEY_ITEM_INFO_RECEIVED", function(_, id) Arrive(id) end)
+
+-------------------------------------------------------------------------------
+-- O item de uma linha
+-------------------------------------------------------------------------------
+-- classe, lugar, subclasse (disponivel sem carregar o item)
+local function Instant(id)
+    local get = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if not get then return nil end
+    local ok, _, _, _, equipLoc, _, classID, subclassID = pcall(get, id)
+    if ok then return Num(classID), Text(equipLoc), Num(subclassID) end
+end
+
+local function IsGear(classID) return classID == WEAPON or classID == ARMOR end
+
+local function CleanKey(key, id)
+    return { itemID = id, itemLevel = max(0, Num(key.itemLevel) or 0), itemSuffix = Num(key.itemSuffix) or 0,
+        battlePetSpeciesID = Num(key.battlePetSpeciesID) or 0 }
+end
+
+local function KeyString(key)
+    return string.format("%d:%d:%d", key.itemID, key.itemLevel, key.itemSuffix)
+end
+
+local function KeyInfo(key)
+    local A = AH()
+    return Table(Ask(A and A.GetItemKeyInfo, key))
+end
+
+-- { id, quality, classID, subclassID, ilvl, equipLoc } pro DE, ou nil (carregando)
+local function BuildItem(id, ilvl, quality, classID)
+    local class, equipLoc, subclassID = Instant(id)
+    local info = NS.ItemInfo(id)
+    classID = Num(classID) or class or (info and info.classID)
+    quality = Num(quality) or (info and info.quality)
+    ilvl = Num(ilvl)
+    if not ilvl or ilvl <= 0 then ilvl = info and info.ilvl or 0 end
+    if not (classID and quality) or ilvl <= 0 then return nil end
+    return { id = id, quality = quality, classID = classID, ilvl = ilvl,
+        subclassID = subclassID or (info and info.subclassID), equipLoc = equipLoc or (info and info.equipLoc) }
+end
+
+-------------------------------------------------------------------------------
+-- A conta e as regras
+-------------------------------------------------------------------------------
+-- Maior preco que ainda respeita lucro, retorno e preco maximos (nil = nenhum)
+local function Ceiling(e)
+    if not e or not e.complete then return nil end
+    local pay = min(e.net - Opt("minProfit"), floor(e.net * 100 / (100 + Opt("minROI"))))
+    if Opt("maxPrice") > 0 then pay = min(pay, Opt("maxPrice")) end
+    pay = floor(pay)
+    return pay > 0 and pay or nil
+end
+
+-- Regras 1 a 4 da spec 1.4. nil = passa; senao o motivo.
+local function Broken(price, net, complete, loss, listMax)
+    if not complete then return "sem_preco" end
+    local profit = net - price
+    if profit < Opt("minProfit") or profit * 100 < Opt("minROI") * price - EPSILON then return "prejuizo" end
+    if Opt("maxPrice") > 0 and price > Opt("maxPrice") then return "caro" end
+    if listMax and listMax > 0 and price > listMax then return "caro" end
+    if (loss or 1) > Opt("maxLoss") / 100 + EPSILON then return "risco" end
+end
+
+-- Regras 6 e 7: giro do material principal e estoque do mais lento.
+local function Slow(e)
+    local wantSales, wantDays = Opt("minSales"), Opt("maxStockDays")
+    if wantSales <= 0 and wantDays <= 0 then return nil end
+    local main, best
+    for _, y in ipairs(e.yields) do
+        local part = y.price and y.chance * y.avg * y.price or 0
+        if not best or part > best then main, best = y.id, part end
+        if wantDays > 0 then
+            local info = NS.Prices.Info(y.id)
+            local days = info and Num(info.stockDays)
+            if days and days > wantDays then return "estoque" end
+        end
+    end
+    if wantSales > 0 and main then
+        local info = NS.Prices.Info(main)
+        local sales = info and Num(info.salesPerDay)
+        if sales and sales < wantSales then return "giro" end
+    end
+end
+
+local function Reprice(row)
+    if row.price and row.expected then
+        row.profit = row.net - row.price
+        row.roi = row.profit * 100 / row.price
+        row.loss, row.worst = NS.DE.Risk(row.item, row.price)
+    else
+        row.profit, row.roi, row.loss, row.worst = nil, nil, nil, nil
+    end
+end
+
+local function Valuate(row)
+    local can = NS.DE.CanDisenchant(row.item)
+    local e = can and NS.DE.Expected(row.item) or nil
+    row.expected = e
+    row.value, row.net, row.complete = e and e.value, e and e.net, e ~= nil and e.complete
+    row.samples, row.uncertain, row.age = e and e.samples or 0, e ~= nil and e.uncertain == true, e and e.age
+    row.old = row.age ~= nil and row.age > OLD_PRICE
+    row.maxPay = Ceiling(e)
+    Reprice(row)
+end
+
+-- Preenche a linha. false = o jogo ainda nao mandou os dados do item.
+local function Describe(row)
+    local key = row.itemKey
+    local info, keyInfo = NS.ItemInfo(row.id), KeyInfo(key)
+    row.name = (keyInfo and Text(keyInfo.itemName)) or (info and info.name) or row.name
+    row.link = row.link or (info and info.link)
+    local quality = (info and info.quality) or (keyInfo and Num(keyInfo.quality))
+    local item = BuildItem(row.id, key.itemLevel, quality)
+    if not item then return false end
+    row.item, row.loading = item, nil
+    row.ilvl, row.quality, row.classID = item.ilvl, item.quality, item.classID
+    Valuate(row)
+    return true
+end
+
+local function NewRow(key, price, quantity)
+    return { key = KeyString(key), itemKey = key, id = key.itemID, ilvl = key.itemLevel, price = price, quantity = quantity,
+        name = "item " .. string.format("%d", key.itemID), listed = false, complete = false, samples = 0, uncertain = false,
+        loading = true, seenAt = NS.Now() }
+end
+
+-- alive() falso = a linha ja foi jogada fora
+local function Fill(row, alive)
+    if Describe(row) then return end
+    Need(row.id, function()
+        if not alive() then return true end
+        if not Describe(row) then return false end
+        Notify()
+        return true
+    end)
+end
+
+-------------------------------------------------------------------------------
+-- Lista salva
+-------------------------------------------------------------------------------
+local cleanList, listByID         -- listByID[id] = entradas daquele item
+
+local function List()
+    local ah = Sec()
+    if type(ah.list) ~= "table" then ah.list = {} end
+    local list = ah.list
+    if cleanList == list then return list end
+    local good = {}
+    for key, e in pairs(list) do
+        local id = type(e) == "table" and ID(e.id)
+        if id and type(key) == "string" then
+            e.ilvl, e.suffix = max(0, floor(Num(e.ilvl) or 0)), floor(Num(e.suffix) or 0)
+            e.max = max(0, floor(Num(e.max) or 0))
+            e.name, e.quality = Text(e.name) or "?", Num(e.quality) or 0
+            e.added, e.src = Num(e.added) or 0, Text(e.src) or "manual"
+            good[KeyString({ itemID = id, itemLevel = e.ilvl, itemSuffix = e.suffix })] = e
+        end
+    end
+    for key in pairs(NS.Copy(list)) do list[key] = nil end
+    for key, e in pairs(good) do list[key] = e end
+    cleanList, listByID = list, nil
+    return list
+end
+
+local function EntriesFor(id)
+    local list = List()
+    if not listByID then
+        listByID = {}
+        for _, e in pairs(list) do
+            listByID[e.id] = listByID[e.id] or {}
+            table.insert(listByID[e.id], e)
+        end
+    end
+    return listByID[id]
+end
+
+local function EntryFits(e, row)
+    if e.id ~= row.id then return false end
+    if e.ilvl == 0 and e.suffix == 0 then return true end       -- so o id (veio do Mercador)
+    if e.suffix ~= row.itemKey.itemSuffix then return false end
+    return e.ilvl == 0 or e.ilvl == row.itemKey.itemLevel or e.ilvl == row.ilvl
+end
+
+local function EntryOf(row)
+    local entries = EntriesFor(row.id)
+    if not entries then return nil end
+    local exact = List()[row.key]
+    if exact then return exact end
+    for _, e in ipairs(entries) do
+        if EntryFits(e, row) then return e end
+    end
+end
+
+-- Linha pronta pra tela: marca de lista, "compre ate" e motivo.
+local function Judge(row, entry)
+    row.listed = entry ~= nil
+    row.max = entry and entry.max or nil
+    if row.expected then
+        row.maxPay = Ceiling(row.expected)
+        if row.maxPay and entry and entry.max > 0 then row.maxPay = min(row.maxPay, entry.max) end
+    end
+    local reason
+    if row.loading then
+        reason = "carregando"
+    elseif not row.expected then
+        reason = "nao_desencanta"
+    elseif not On("q" .. row.quality) or not On(row.classID == WEAPON and "weapon" or "armor") then
+        reason = "filtro"
+    elseif not row.complete then
+        reason = "sem_preco"
+    elseif not row.price then
+        reason = row.recheck and "conferir" or "sem_leilao"
+    else
+        reason = Broken(row.price, row.net, row.complete, row.loss, row.max) or Slow(row.expected)
+    end
+    row.reason = reason
+    return reason == nil or reason == "conferir"
+end
+
+local SORT = { name = true, ilvl = true, price = true, quantity = true, value = true, net = true, profit = true, roi = true,
+    loss = true, worst = true, maxPay = true, quality = true, age = true, samples = true, seenAt = true }
+
+local function SortRows(rows, key, desc)
+    if not SORT[key] then key = "profit" end
+    table.sort(rows, function(a, b)
+        local x, y = a[key], b[key]
+        if type(x) == "string" and type(y) == "string" then x, y = x:lower(), y:lower() end
+        if x ~= y then
+            if x == nil then return false end       -- sem valor: sempre no fim
+            if y == nil then return true end
+            if desc then return x > y end
+            return x < y
+        end
+        return a.key < b.key
+    end)
+    return rows
+end
+
+local function Sorted(rows)
+    local ah = Sec()
+    return SortRows(rows, NS.Plain(ah.sortKey), On("sortDesc"))
+end
+
+function CountFound()
+    local n = 0
+    for _, row in ipairs(S.rows) do
+        if Judge(row, EntryOf(row)) then n = n + 1 end
+    end
+    return n
+end
+
+local function ListRow(key, entry)
+    local row = S.listRows[key]
+    if not row then
+        row = NewRow({ itemID = entry.id, itemLevel = entry.ilvl, itemSuffix = entry.suffix, battlePetSpeciesID = 0 }, nil, 0)
+        row.name, row.src = entry.name, "lista"
+        S.listRows[key] = row
+        Fill(row, function() return S.listRows[key] == row end)
+    end
+    if not row.loading then entry.name, entry.quality = row.name, row.quality end
+    return row
+end
+
+-------------------------------------------------------------------------------
+-- Candidatos: dados do Mercador, funciona com a AH fechada
+-------------------------------------------------------------------------------
+local C = { raw = nil, stamp = nil, rows = {}, dirty = true, waiting = 0, reason = nil }
+
+local function MarketStamp()
+    local m = Table(_G.MercadorMarket)
+    return m and Num(m.stamp) or nil
+end
+
+-- -> { [id] = preco } so de arma e armadura, ou nil e o motivo
+local function ReadMarket()
+    local raw, any = {}, false
+    local function Take(id, price)
+        id = ID(id)
+        if not id or not price then return end
+        any = true
+        if IsGear((Instant(id))) then raw[id] = price end
+    end
+    local ns = Table(_G.MercadorNS)
+    local market = ns and Table(ns.Market)
+    if market and type(market.Each) == "function" then
+        local ok = pcall(market.Each, function(id, info)
+            info = Table(info)
+            if info then Take(id, Positive(info.minBuyout) or Positive(info.reference)) end
+        end)
+        if not ok and not any then return nil, NS.T("Mercador: erro ao ler") end
+    else
+        -- Mercador sem Each: a tabela crua { minimo, mediana, media 7 d, ... }
+        local db = Table(_G.MercadorMarket)
+        local data = db and Table(db.data)
+        if data then
+            pcall(function()
+                for id, r in pairs(data) do
+                    r = Table(r)
+                    if r then Take(id, Positive(r[1]) or Positive(r[2]) or Positive(r[3])) end
+                end
+            end)
+        end
+    end
+    if not any then return nil, NS.T("Mercador sem dados") end
+    return raw
+end
+
+local function BuildCandidates()
+    C.dirty = false
+    local cap = NS.DE.BestCase({ 2, 3, 4 })
+    for id in pairs(C.rows) do
+        if not C.raw[id] then C.rows[id] = nil end
+    end
+    for id, price in pairs(C.raw) do
+        local row = C.rows[id]
+        if row then
+            if row.src == "mercador" and not row.checked then row.price = price end
+            if not row.loading then Valuate(row) end
+        elseif price <= cap then            -- mais caro que o melhor desencante nunca paga
+            local fresh = NewRow({ itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, price, 1)
+            fresh.src = "mercador"
+            C.rows[id] = fresh
+            if not Describe(fresh) then
+                C.waiting = C.waiting + 1
+                Need(id, function()
+                    if C.rows[id] ~= fresh then
+                        C.waiting = C.waiting - 1
+                        return true
+                    end
+                    if not Describe(fresh) then return false end
+                    C.waiting = C.waiting - 1
+                    Notify()
+                    return true
+                end)
+            end
+        end
+    end
+end
+
+-- -> linhas que valem pelas regras, itens ainda carregando, motivo (sem dado)
+function Scan.Candidates(refresh)
+    if refresh or not C.raw or C.stamp ~= MarketStamp() then
+        C.raw, C.reason = ReadMarket()
+        C.stamp, C.dirty = MarketStamp(), true
+        if refresh then
+            for _, row in pairs(C.rows) do row.checked = nil end
+        end
+    end
+    if not C.raw then return {}, 0, C.reason end
+    if C.dirty then BuildCandidates() end
+    local out = {}
+    local market = _G.MercadorNS and Table(_G.MercadorNS.Market)
+    local age = Num(Ask(market and market.AgeHours)) or (C.stamp and max(0, (NS.Now() - C.stamp) / 3600)) or nil
+    for id, row in pairs(C.rows) do
+        if Judge(row, EntryOf(row)) then
+            row.marketAge, row.absent = age, S.absent[id] == true
+            out[#out + 1] = row
+        end
+    end
+    return Sorted(out), Load.running and C.waiting or 0, nil
+end
+
+-------------------------------------------------------------------------------
+-- Pode buscar?
+-------------------------------------------------------------------------------
+local function FrameShown()
+    local f = _G.AuctionHouseFrame
+    if type(f) ~= "table" or type(f.IsShown) ~= "function" then return false end
+    return Ask(f.IsShown, f) == true
+end
+
+local function SystemReady()
+    local A = AH()
+    return not (A and A.IsThrottledMessageSystemReady) or Ask(A.IsThrottledMessageSystemReady) ~= false
+end
+
+local function MercadorBusy()
+    local ns = Table(_G.MercadorNS)
+    local scanner = ns and Table(ns.Scanner)
+    if not scanner then return false end
+    return Ask(scanner.IsRunning) == true or Ask(scanner.Busy) == true
+end
+
+local function AuctionatorScanning()
+    local a = Table(_G.Auctionator)
+    local full = a and Table(a.FullScan)
+    local state = full and Table(full.State)
+    return state ~= nil and NS.Plain(state.InProgress) == true
+end
+
+local function HasMatPrice()
+    for _, id in ipairs(NS.Mats.All()) do
+        if NS.Prices.Get(id) then return true end
+    end
+    return false
+end
+
+-- skip = { ready = , prices = } dispensa aquela conferencia
+local function Blocked(skip)
+    local A = AH()
+    if not (S.ahOpen and FrameShown()) then return NS.T("abra a casa de leilões") end
+    if NS.InCombat() then return NS.T("em combate: espere a luta acabar") end
+    if not (A and A.SendBrowseQuery) then return NS.T("este cliente não tem a busca da casa de leilões") end
+    if MercadorBusy() then return NS.T("o Mercador está varrendo: pause o snipe primeiro") end
+    if AuctionatorScanning() then return NS.T("o Auctionator está lendo a AH inteira: espere ele terminar") end
+    if not (skip and skip.ready) and not SystemReady() then return NS.T("a AH está ocupada: clique de novo em 1 segundo") end
+    if S.buy then return NS.T("esperando a AH confirmar a compra") end
+    if not (skip and skip.prices) and not HasMatPrice() then
+        return NS.T("sem preço de material: clique em Ler preços primeiro")
+    end
+end
+
+function Scan.CanSearch()
+    local why = Blocked()
+    if why then return false, why end
+    return true
+end
+
+-------------------------------------------------------------------------------
+-- Pedidos a AH: ritmo e marca de "este e nosso"
+-------------------------------------------------------------------------------
+local own = false
+local sent, gap = {}, GAP_MIN
+
+-- segundos ate poder pedir; os ultimos 5 do minuto sao dos cliques do jogador
+local function Wait(byClick)
+    local now = clock()
+    while sent[1] and now - sent[1] >= 60 do table.remove(sent, 1) end
+    local wait = 0
+    if sent[#sent] then wait = sent[#sent] + gap - now end
+    local limit = max(1, Opt("perMinute") - (byClick and 0 or KEPT_FOR_CLICKS))
+    if #sent >= limit then wait = max(wait, sent[#sent - limit + 1] + 60 - now) end
+    return wait > EPSILON and wait or 0
+end
+
+local function Request(fn, ...)
+    if type(fn) ~= "function" then return false end
+    sent[#sent + 1] = clock()
+    own = true
+    local ok = pcall(fn, ...)
+    own = false
+    return ok
+end
+
+local function GoodAnswer() gap = max(GAP_MIN, gap * 0.9) end
+local function BadAnswer() gap = min(GAP_MAX, gap * 2) end
 
 local function Sorts()
     local order = Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0
     return { { sortOrder = order, reverseSort = false } }
 end
 
-local function Notify()
-    NS.Debounce("scan", 0.1, function() NS.Emit("SCAN") end)
+local function CancelQuote(text)
+    if not S.quote then return false end
+    S.quote = nil
+    if text then Say(text) else Notify() end
+    return true
 end
 
-local function SetStatus(text, ...)
-    S.status = NS.T(text, ...)
+function Scan.CancelQuote() return CancelQuote() end
+
+-- Busca de outro (jogo, Mercador, Auctionator): as respostas se misturariam.
+local function Foreign()
+    if own then return end
+    if S.job or S.check then Scan.Stop("outra busca") end
+    CancelQuote("outra busca na AH: clique na linha para conferir de novo")
+end
+
+local hooked = {}
+local function Hook()
+    local A = AH()
+    if not (A and hooksecurefunc) then return end
+    for _, name in ipairs({ "SendBrowseQuery", "SearchForItemKeys", "SendSearchQuery", "SendSellSearchQuery", "SearchForFavorites" }) do
+        if not hooked[name] and type(A[name]) == "function" then
+            hooked[name] = pcall(hooksecurefunc, A, name, NS.Wrap(Foreign))
+        end
+    end
+end
+Hook()
+
+-------------------------------------------------------------------------------
+-- Leitura (job). Tres tipos de busca, um motor:
+--   want     "first" (mandar a busca) | "more" (pedir a proxima pagina) | nil
+--   at       quantas linhas da resposta ja foram lidas
+--   untilAt  sem resposta ate aqui = tenta de novo uma vez, depois desiste
+-------------------------------------------------------------------------------
+local Finish, NextBatch
+
+local function Loading()
+    local n = 0
+    for _, row in ipairs(S.rows) do
+        if row.loading then n = n + 1 end
+    end
+    return n
+end
+
+local function End(job, text, ...)
+    if S.job ~= job then return end
+    job.want, job.phase = nil, "loading"
+    job.endText = text and { text, ... } or nil
+    job.loadUntil = clock() + 3
+    if job.kind == "materiais" or Loading() == 0 then return Finish(job) end
+    Say("carregando %d itens", Loading())
+end
+
+function Finish(job)
+    S.job = nil
+    local seconds = max(0, floor(clock() - job.at0 + 0.5))
+    if job.kind == "materiais" then
+        if job.answered then
+            Say("preço de %d de %d materiais lido", job.gotCount, job.total)
+        else
+            Say("a AH não respondeu")
+        end
+        return
+    end
+    S.found = CountFound()
+    if job.endText then
+        Say(unpack(job.endText))
+    else
+        Say("%d itens vistos, %d valem a pena, em %d s", job.seen, S.found, seconds)
+    end
+    if job.note then S.text = NS.T(job.note) .. ": " .. S.text end
+    local loading = Loading()
+    if loading > 0 then S.text = S.text .. " (" .. NS.T("carregando %d itens", loading) .. ")" end
+    Sec().lastScan = { t = NS.Now(), seen = job.seen, found = S.found, mode = job.kind, pages = job.pages }
+    if S.found > 0 and On("sound") and NS.Sound and NS.Sound.Play then NS.Safe(NS.Sound.Play, "achado") end
+end
+
+local function Fail(job, text)
+    if S.job == job then S.job = nil end
+    Say(text)
+end
+
+local function Query()
+    local F = Enum and Enum.AuctionHouseFilter or {}
+    local filters, classes = {}, {}
+    if On("q2") and F.UncommonQuality then filters[#filters + 1] = F.UncommonQuality end
+    if On("q3") and F.RareQuality then filters[#filters + 1] = F.RareQuality end
+    if On("q4") and F.EpicQuality then filters[#filters + 1] = F.EpicQuality end
+    if On("weapon") then classes[#classes + 1] = { classID = WEAPON } end
+    if On("armor") then classes[#classes + 1] = { classID = ARMOR } end
+    return { searchString = "", minLevel = 0, maxLevel = 0, sorts = Sorts(), filters = filters, itemClassFilters = classes }
+end
+
+-- Manda o que o job quer, se a AH deixar agora. false = o jogo recusou.
+local function Advance(job, byClick)
+    if S.job ~= job or not job.want then return true end
+    job.held = not SystemReady() or Wait(byClick) > 0
+    if job.held then return true end
+    local A, first, ok = AH(), job.want == "first", nil
+    job.want = nil
+    job.untilAt = clock() + (job.kind == "completa" and BROWSE_TIMEOUT or BATCH_TIMEOUT)
+    if first then
+        job.at, job.lastPrice, job.accepted, job.emptyAt, job.nextAt = 0, nil, false, nil, nil
+        job.sent = true
+        if job.kind == "completa" then
+            job.pages = 1
+            ok = Request(A.SendBrowseQuery, Query())
+        else
+            job.batchPages = 1
+            ok = Request(A.SearchForItemKeys, job.batches[job.batch], Sorts())
+        end
+    else
+        ok = Request(A.RequestMoreBrowseResults)
+        if ok then
+            if job.kind == "completa" then job.pages = job.pages + 1 else job.batchPages = job.batchPages + 1 end
+        end
+    end
+    S.pages = job.pages
+    if ok then return true end
+    if first then
+        Fail(job, "a AH não aceitou a busca: tente de novo")
+    elseif job.kind == "completa" then
+        End(job)
+    else
+        NextBatch(job)
+    end
+    return false
+end
+
+local function FullBrowse()
+    local A = AH()
+    if not (A and A.HasFullBrowseResults and A.RequestMoreBrowseResults) then return true end
+    return Ask(A.HasFullBrowseResults) ~= false
+end
+
+-- Lote terminado: marca quem nao esta a venda e passa pro proximo.
+function NextBatch(job)
+    if S.job ~= job then return end
+    local batch = job.batches[job.batch]
+    if job.batchAnswered then
+        for _, key in ipairs(batch) do
+            if job.kind ~= "materiais" then
+                S.absent[key.itemID] = (not job.got[key.itemID]) or nil
+            end
+        end
+    end
+    S.done = S.done + #batch
+    job.batch, job.batchAnswered, job.nextAt, job.batchMatched = job.batch + 1, false, nil, 0
+    if job.batch > #job.batches then
+        if not job.answered and job.kind ~= "materiais" then return Fail(job, "a AH não respondeu") end
+        return End(job)
+    end
+    job.want = "first"
+    Advance(job)
+end
+
+-- Depois de ler tudo que chegou ate agora.
+local function AfterRead(job, fresh)
+    if fresh > 0 then GoodAnswer() end
+    job.untilAt = clock() + (job.kind == "completa" and BROWSE_TIMEOUT or BATCH_TIMEOUT)
+    if job.kind == "completa" then
+        if job.at == 0 then
+            -- vazio logo de cara pode ser a AH ainda montando a lista
+            job.emptyAt = job.emptyAt or clock()
+            return
+        end
+        job.emptyAt = nil
+        if FullBrowse() then return End(job) end
+        if fresh == 0 then return end           -- aviso repetido da mesma pagina
+        if not job.disorder and job.lastPrice and job.lastPrice > job.cap then return End(job) end
+        if job.pages >= Opt("pages") then
+            return End(job, "parei na página %d: aumente em Opções", job.pages)
+        end
+        job.want = "more"
+        Say("lendo página %d: %d itens vistos", job.pages + 1, job.seen)
+        Advance(job)
+        return
+    end
+    job.batchAnswered, job.answered = true, true
+    local missing = false
+    for _, key in ipairs(job.batches[job.batch]) do
+        if not job.got[key.itemID] then missing = true break end
+    end
+    local full = FullBrowse()
+    if not full and fresh > 0 and job.batchPages < KEY_PAGES then
+        job.want, job.nextAt = "more", nil
+        Advance(job)
+    elseif full and not missing then
+        NextBatch(job)
+    else
+        job.nextAt = clock() + (job.batchMatched > 0 and 0.4 or 1.2)
+    end
+end
+
+local function AddRow(job, r)
+    r = Table(r)
+    local key = r and Table(r.itemKey)
+    local id = key and ID(key.itemID)
+    if not id then return end
+    local price = Positive(r.minPrice)          -- 0 = so lance, sem compra direta
+    if price then
+        if job.lastPrice and price < job.lastPrice then job.disorder = true end
+        job.lastPrice = price
+    end
+    if not job.accepts(id) then return end
+    if job.got and not job.got[id] then
+        job.got[id] = true
+        job.gotCount = job.gotCount + 1
+    end
+    if job.got then job.batchMatched = job.batchMatched + 1 end
+    if job.kind == "materiais" or not price then return end
+    key = CleanKey(key, id)
+    if key.battlePetSpeciesID ~= 0 then return end
+    local ks, quantity = KeyString(key), Positive(r.totalQuantity) or 1
+    local row = S.byKey[ks]
+    if row then
+        row.price, row.quantity, row.seenAt = price, quantity, NS.Now()
+        if not row.loading then Reprice(row) end
+        return
+    end
+    row = NewRow(key, price, quantity)
+    row.src = "ah"
+    S.byKey[ks] = row
+    S.rows[#S.rows + 1] = row
+    job.seen = job.seen + 1
+    if job.kind == "completa" then S.done = job.seen end
+    Fill(row, function() return S.byKey[ks] == row end)
+end
+
+local Read
+
+local function Slice(job, results, start)
+    if S.job ~= job then return end
+    local last = min(job.at + SLICE, #results)
+    for i = job.at + 1, last do NS.Safe(AddRow, job, results[i]) end
+    job.at = last
+    if last < #results then
+        NS.After(SLICE_WAIT, function() Slice(job, results, start) end)
+        return
+    end
+    job.slicing = false
+    if job.again then
+        job.again = false
+        job.carry = last - start
+        return Read(job)
+    end
+    AfterRead(job, last - start)
+end
+
+-- A resposta e da nossa busca? Olha as primeiras linhas.
+local function IsForeign(job, results)
+    for i = 1, min(FOREIGN_ROWS, #results) do
+        local r = Table(results[i])
+        local key = r and Table(r.itemKey)
+        local id = key and ID(key.itemID)
+        if id and job.accepts(id) then return false end
+    end
+    return #results > 0
+end
+
+function Read(job)
+    if job.slicing then
+        job.again = true
+        return
+    end
+    local results = Table(Ask(AH() and AH().GetBrowseResults))
+    if not results then
+        if job.carry then AfterRead(job, job.carry) end
+        job.carry = nil
+        return
+    end
+    if not job.accepted then
+        if IsForeign(job, results) then return end      -- de outra busca: segue esperando
+        job.accepted = #results > 0
+    end
+    if #results < job.at then job.at, job.lastPrice = 0, nil end
+    local carry = job.carry or 0
+    job.carry = nil
+    job.slicing = true
+    Slice(job, results, job.at - carry)
     Notify()
 end
 
-local function Ready()
-    local A = AH()
-    if not (S.ahOpen and A) or NS.InCombat() then return false end
-    if A.IsThrottledMessageSystemReady then
-        local ok, ready = pcall(A.IsThrottledMessageSystemReady)
-        if ok and ready == false then return false end
+local function OnBrowse()
+    local job = S.job
+    if not job or not job.sent or job.phase or job.want == "first" then return end
+    Read(job)
+end
+
+-- A AH nao respondeu ou falhou: uma tentativa a mais, depois para.
+local function NoAnswer(job)
+    if job.kind ~= "completa" then
+        -- cada lote tem o proprio prazo; sem resposta, segue pro proximo
+        return NextBatch(job)
+    end
+    if not job.retried then
+        job.retried = true
+        job.want = job.at == 0 and "first" or "more"
+        if job.want == "more" then job.pages = job.pages - 1 end
+        Advance(job)
+        return
+    end
+    if job.seen > 0 then return End(job, "a AH parou de responder: %d itens vistos", job.seen) end
+    Fail(job, "a AH não respondeu")
+end
+
+local function StartJob(kind, job)
+    S.check, S.next, S.stopReason = nil, nil, nil
+    CancelQuote()
+    job.kind, job.seen, job.pages, job.at, job.at0 = kind, 0, 0, 0, clock()
+    S.job, S.kind, S.startedAt = job, kind, NS.Now()
+    S.done, S.total, S.pages = 0, 0, 0
+    return job
+end
+
+local function ClearRows()
+    S.rows, S.byKey, S.found = {}, {}, 0
+end
+
+local function StartFull(note)
+    local classes = { [WEAPON] = On("weapon"), [ARMOR] = On("armor") }
+    local qualities = { [2] = On("q2"), [3] = On("q3"), [4] = On("q4") }
+    if not (On("q2") or On("q3") or On("q4")) or not (On("weapon") or On("armor")) then
+        return Refuse("marque pelo menos uma qualidade e um tipo de item")
+    end
+    local cap = NS.DE.BestCase(qualities)
+    if cap <= 0 then return Refuse("sem preço de material: clique em Ler preços primeiro") end
+    local rows, byKey = S.rows, S.byKey
+    ClearRows()
+    local job = StartJob("completa", {
+        cap = cap, note = note, want = "first",
+        accepts = function(id) return classes[Instant(id) or 0] == true end,
+    })
+    Say("lendo a AH")
+    if not Advance(job, true) then
+        S.rows, S.byKey = rows, byKey           -- nada saiu: os achados velhos ficam
+        return false, S.text
     end
     return true
 end
 
--- O Mercador esta no meio de uma compra dele?
-local function MercadorBuying()
-    local sc = _G.MercadorNS and _G.MercadorNS.Scanner
-    local st = type(sc) == "table" and sc.state
-    local p = type(st) == "table" and st.pending
-    return type(p) == "table" and p.kind == "purchase"
-end
-
-local function KeyString(key)
-    return tostring(key.itemID) .. ":" .. tostring(key.itemLevel or 0) .. ":" .. tostring(key.itemSuffix or 0)
-end
-
--------------------------------------------------------------------------------
--- A conta de uma linha
--------------------------------------------------------------------------------
-local function InstantClass(id)
-    local get = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
-    if not get then return nil end
-    local ok, _, _, _, equipLoc, _, classID = pcall(get, id)
-    if ok then return tonumber(classID), equipLoc end
-end
-
--- Maior tempo, em dias, que algum material da linha leva pra vender (ou nil).
-local function SlowestDays(expected)
-    local worst
-    for _, y in ipairs(expected.yields) do
-        local info = NS.Prices.Info(y.id)
-        local d = info and tonumber(info.stockDays)
-        if d and (not worst or d > worst) then worst = d end
+local function Batches(keys)
+    local out = {}
+    for i, key in ipairs(keys) do
+        local b = floor((i - 1) / KEYS_PER_BATCH) + 1
+        out[b] = out[b] or {}
+        out[b][#out[b] + 1] = key
     end
-    return worst
+    return out
 end
 
--- Preenche a linha com o valor esperado. false = ainda sem dados do item.
-local function Evaluate(row)
-    local key = row.key
-    local info = NS.ItemInfo(key.itemID)
-    local quality = info and info.quality
-    local name = info and info.name
-    local A = AH()
-    if A and A.GetItemKeyInfo then
-        local ok, ki = pcall(A.GetItemKeyInfo, key)
-        if ok and type(ki) == "table" then
-            if not quality and type(NS.Plain(ki.quality)) == "number" then quality = ki.quality end
-            if type(NS.Plain(ki.itemName)) == "string" and ki.itemName ~= "" then name = ki.itemName end
+local function BeginBatches(job, keys)
+    local wanted = {}
+    for _, key in ipairs(keys) do wanted[key.itemID] = true end
+    job.accepts = function(id) return wanted[id] == true end
+    job.batches, job.batch, job.batchMatched = Batches(keys), 1, 0
+    job.got, job.gotCount, job.total = {}, 0, #keys
+    S.total = #keys
+    job.want = "first"
+end
+
+-- Chaves da busca rapida: a lista salva e, se pedido, os candidatos.
+local function QuickKeys(withCandidates)
+    local keys, have = {}, {}
+    local function Add(id, ilvl, suffix)
+        local key = { itemID = id, itemLevel = ilvl, itemSuffix = suffix, battlePetSpeciesID = 0 }
+        local ks = KeyString(key)
+        if have[ks] or #keys >= KEYS_MAX then return end
+        have[ks] = true
+        keys[#keys + 1] = key
+    end
+    local names = {}
+    for ks in pairs(List()) do names[#names + 1] = ks end
+    table.sort(names)
+    for _, ks in ipairs(names) do
+        local e = List()[ks]
+        Add(e.id, e.ilvl, e.suffix)
+    end
+    if withCandidates then
+        for _, row in ipairs(SortRows((Scan.Candidates()), "profit", true)) do Add(row.id, 0, 0) end
+    end
+    return keys
+end
+
+-- Pede os dados dos itens antes da busca e espera ate 1.2 s por eles.
+local function PrepareKeys(job)
+    local keys = QuickKeys(job.kind == "rapida")
+    if #keys == 0 then
+        S.job = nil
+        Say("nada para conferir: a lista está vazia e o Mercador não trouxe candidatos")
+        return false
+    end
+    BeginBatches(job, keys)
+    job.phase, job.itemsUntil = "itens", clock() + 1.2
+    for _, key in ipairs(keys) do
+        if not NS.ItemInfo(key.itemID) then RequestItem(key.itemID) end
+    end
+    Say("conferindo %d itens na AH", #keys)
+    return true
+end
+
+local function ItemsReady(job)
+    for _, batch in ipairs(job.batches) do
+        for _, key in ipairs(batch) do
+            if not NS.ItemInfo(key.itemID) then return false end
         end
     end
-    local classID, equipLoc = InstantClass(key.itemID)
-    if not classID and info then classID, equipLoc = info.classID, info.equipLoc end
-    local ilvl = tonumber(key.itemLevel) or 0
-    if ilvl <= 0 then ilvl = info and info.ilvl or 0 end
-    if not (quality and classID) or ilvl <= 0 then return false end
+    return true
+end
 
-    row.id, row.name, row.link = key.itemID, name or ("item " .. key.itemID), info and info.link or nil
-    row.quality, row.classID, row.ilvl, row.equipLoc = quality, classID, ilvl, equipLoc or (info and info.equipLoc) or nil
-    row.ready = true
-    local item = { id = row.id, quality = quality, classID = classID, ilvl = ilvl, equipLoc = row.equipLoc }
-    local can, why = NS.DE.CanDisenchant(item)
-    if not can then
-        row.skip = why
-        return true
+local function SendKeys(job)
+    job.phase = nil
+    return Advance(job, true)
+end
+
+local function StartQuick(kind)
+    if kind == "lista" and next(List()) == nil then return Refuse("sua lista está vazia") end
+    if type(AH().SearchForItemKeys) ~= "function" then
+        return StartFull("este cliente não tem a busca rápida, li tudo")
     end
-    local e = NS.DE.Expected(item)
-    row.skip = nil
-    row.expected, row.net = e, e.net
-    row.profit = e.net - row.price
-    row.roi = row.price > 0 and (row.profit / row.price * 100) or 0
-    row.partial, row.samples, row.outside = e.partial, e.samples, e.outside
-    row.slowDays = SlowestDays(e)
-    return true
-end
-Scan.Evaluate = Evaluate
-
-local function Passes(row, opt)
-    if not row.ready or row.skip or not row.expected then return false end
-    if row.gone then return false end
-    if row.quality == 2 and not opt.green then return false end
-    if row.quality == 3 and not opt.blue then return false end
-    if row.quality == 4 and not opt.epic then return false end
-    if row.classID == WEAPON and not opt.weapons then return false end
-    if row.classID == ARMOR and not opt.armor then return false end
-    if opt.onlyPriced and row.partial then return false end
-    if row.profit < (opt.minProfit or 0) then return false end
-    if row.roi < (opt.minROI or 0) then return false end
-    if (opt.budget or 0) > 0 and row.price > opt.budget then return false end
-    if (opt.maxStockDays or 0) > 0 and row.slowDays and row.slowDays > opt.maxStockDays then return false end
+    local pending = 0
+    if kind == "rapida" then
+        local _
+        _, pending = Scan.Candidates()
+    end
+    local job = StartJob(kind, {})
+    if pending > 0 then
+        job.phase, job.dataUntil = "candidatos", clock() + 15
+        Say("lendo dados do Mercador: faltam %d itens", pending)
+    elseif not PrepareKeys(job) then
+        return false, S.text
+    end
+    ClearRows()
+    if job.phase == "itens" and ItemsReady(job) and not SendKeys(job) then return false, S.text end
     return true
 end
 
--- Linhas que passam nos filtros, do maior lucro pro menor.
-function Scan.Rows()
-    local opt, out = Opt(), {}
-    for _, row in ipairs(S.rows) do
-        if Passes(row, opt) then out[#out + 1] = row end
+-- Comeca a procurar. mode = "completa" | "rapida" | "lista". Sempre de um clique.
+function Scan.Start(mode)
+    mode = mode or "completa"
+    if mode ~= "completa" and mode ~= "rapida" and mode ~= "lista" then return false, "?" end
+    if S.job then return false, NS.T("já estou lendo a AH") end
+    local why = Blocked()
+    if why then
+        Say(why)
+        return false, why
+    end
+    if mode == "completa" then return StartFull() end
+    return StartQuick(mode)
+end
+
+-- Le o preco dos materiais (sem ids = todos os que interessam). Quem guarda os
+-- precos e o Prices.lua, que escuta as respostas. Sempre de um clique.
+function Scan.ReadMats(ids)
+    if S.job then return false, NS.T("já estou lendo a AH") end
+    local why = Blocked({ prices = true })
+    if why then
+        Say(why)
+        return false, why
+    end
+    if type(AH().SearchForItemKeys) ~= "function" then
+        return Refuse("este cliente não tem a busca por lista: pesquise os materiais na AH")
+    end
+    local keys, have = {}, {}
+    local function Add(rawID)
+        local id = ID(rawID)
+        if not id or have[id] or NS.Mats.IsVendor(id) then return end
+        have[id] = true
+        keys[#keys + 1] = { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+        NS.Prices.Watch(id)
+    end
+    if type(ids) == "table" then
+        for _, id in ipairs(ids) do Add(id) end
+    else
+        for _, id in ipairs(NS.Mats.All()) do Add(id) end
+        local ok, reagents = false, nil
+        if NS.Prof and NS.Prof.Reagents then ok, reagents = NS.Safe(NS.Prof.Reagents) end
+        if ok and type(reagents) == "table" then
+            local extra = {}
+            for id in pairs(reagents) do extra[#extra + 1] = ID(id) end
+            table.sort(extra)
+            for _, id in ipairs(extra) do Add(id) end
+        end
+    end
+    if #keys == 0 then return Refuse("nenhum material para pesquisar") end
+    local job = StartJob("materiais", {})
+    BeginBatches(job, keys)
+    Say("lendo preço de %d materiais", #keys)
+    if not Advance(job, true) then return false, S.text end
+    return true
+end
+
+function Scan.IsRunning() return S.job ~= nil end
+
+-- Para a leitura ou a conferencia. A compra ja mandada continua esperando.
+function Scan.Stop(reason)
+    if not (S.job or S.check) then return false end
+    local seen = S.job and S.job.seen or 0
+    S.job, S.check = nil, nil
+    S.stopReason = Text(reason) or "parado"
+    if Text(reason) then
+        Say("parei: %s", NS.T(reason))
+    else
+        Say("parado: %d itens vistos", seen)
+    end
+    return true
+end
+
+-------------------------------------------------------------------------------
+-- Conferir (1o clique)
+-------------------------------------------------------------------------------
+local REASON = {
+    sem_preco = "falta preço de material", prejuizo = "não dá o lucro mínimo", caro = "acima do preço máximo",
+    risco = "risco acima do limite", giro = "o material vende pouco", estoque = "o material demora para vender",
+    filtro = "qualidade ou tipo desligado", carregando = "carregando", nao_desencanta = "não pode ser desencantado",
+    sem_leilao = "nenhum à venda agora", conferir = "confira o próximo", nao_visto = "ainda não procurado",
+}
+
+function Scan.ReasonText(reason)
+    return REASON[reason] and NS.T(REASON[reason]) or ""
+end
+
+-- Nivel de verdade daquele leilao; nil = ainda nao da pra saber.
+local function RealLevel(link, ...)
+    if link then
+        local level = Num(Ask(C_Item and C_Item.GetDetailedItemLevelInfo, link))
+        if level and level > 0 then return level end
+        local info = NS.ItemInfo(link)
+        if info and info.ilvl > 0 then return info.ilvl end
+    end
+    for i = 1, select("#", ...) do
+        local key = Table((select(i, ...)))
+        local level = key and Num(key.itemLevel)
+        if level and level > 0 then return level end
+    end
+end
+
+-- Leiloes compraveis daquele item, do mais barato pro mais caro.
+-- -> lista, quantos vem agrupados, quantos sem dados
+local function Offers(key, id)
+    local A = AH()
+    local out, grouped, unknown = {}, 0, 0
+    local n = Num(Ask(A and A.GetNumItemSearchResults, key)) or 0
+    for i = 1, min(n, 500) do
+        local x = Table(Ask(A.GetItemSearchResultInfo, key, i))
+        -- "do proprio jogador" secreto conta como sim: na duvida, fora
+        local mine = x and (NS.IsSecret(x.containsOwnerItem) or x.containsOwnerItem)
+        local price, auctionID = x and Positive(x.buyoutAmount), x and Num(x.auctionID)
+        local link = x and Text(x.itemLink)
+        local linkID = link and NS.ItemIDFrom(link)
+        if x and not mine and price and auctionID and not S.skip[auctionID] and (not link or linkID == id) then
+            if Num(x.quantity) ~= 1 then
+                grouped = grouped + 1
+            else
+                local level = RealLevel(link, x.itemKey, key)
+                if level then
+                    out[#out + 1] = { auctionID = auctionID, price = price, link = link, ilvl = level, index = i }
+                else
+                    unknown = unknown + 1
+                end
+            end
+        end
     end
     table.sort(out, function(a, b)
-        if a.profit ~= b.profit then return a.profit > b.profit end
-        return a.keyStr < b.keyStr
+        if a.price ~= b.price then return a.price < b.price end
+        return a.index < b.index
+    end)
+    return out, grouped, unknown
+end
+
+-- A oferta passa nas regras 1 a 4 com os precos de agora?
+-- -> motivo (nil = passa), esperado, risco, pior, item
+local function TryOffer(row, offer)
+    local item = NS.Copy(row.item)
+    item.ilvl = offer.ilvl
+    local e = NS.DE.Expected(item)
+    if not e then return "nao_desencanta" end
+    local loss, worst = NS.DE.Risk(item, offer.price)
+    local entry = EntryOf(row)
+    return Broken(offer.price, e.net, e.complete, loss, entry and entry.max), e, loss, worst, item
+end
+
+-- preco da linha mudou por uma conferencia ou compra
+local function Settle(row)
+    Reprice(row)
+    Judge(row, EntryOf(row))
+end
+
+local function UpdateRow(row, offer)
+    row.item = NS.Copy(row.item)
+    row.item.ilvl, row.ilvl = offer.ilvl, offer.ilvl
+    row.price, row.link = offer.price, offer.link or row.link
+    row.recheck, row.checked, row.seenAt = nil, true, NS.Now()
+    S.absent[row.id] = nil
+    Valuate(row)
+    Judge(row, EntryOf(row))
+end
+
+local function Decide(check, key)
+    S.check = nil
+    GoodAnswer()
+    local row = check.row
+    local offers, grouped, unknown = Offers(key, row.id)
+    for _, offer in ipairs(offers) do
+        local why, e, loss, worst = TryOffer(row, offer)
+        if not why then
+            UpdateRow(row, offer)
+            local now = clock()
+            S.quote = {
+                row = row, auctionID = offer.auctionID, price = offer.price, link = offer.link or row.link, ilvl = offer.ilvl,
+                net = e.net, profit = e.net - offer.price, roi = (e.net - offer.price) * 100 / offer.price,
+                loss = loss, worst = worst, key = key, at = now, ["until"] = now + Opt("quoteSeconds"),
+            }
+            Say("comprar por %s (lucro estimado %s)", NS.Money(offer.price), NS.Money(S.quote.profit))
+            return
+        end
+    end
+    local first = offers[1]
+    if first then
+        local why = TryOffer(row, first)
+        UpdateRow(row, first)
+        Say("o mais barato agora custa %s: não vale mais (%s)", NS.Money(first.price), Scan.ReasonText(why))
+        return
+    end
+    if unknown > 0 then
+        Say("os dados do item ainda estão carregando: clique de novo")
+        return
+    end
+    row.price, row.recheck, row.checked = nil, nil, true
+    if grouped > 0 then
+        Settle(row)
+        Say("vários leilões juntos nesse preço: compre na AH normal")
+        return
+    end
+    row.quantity = 0
+    S.absent[row.id] = true
+    Settle(row)
+    Say("nenhum à venda agora")
+end
+
+local function AdvanceCheck(check)
+    if S.check ~= check or not check.want then return true end
+    if not SystemReady() or Wait(true) > 0 then return true end
+    local A, first, ok = AH(), check.want == "search", nil
+    check.want = nil
+    check.untilAt = clock() + CHECK_TIMEOUT
+    if first then
+        ok = Request(A.SendSearchQuery, check.row.itemKey, Sorts(), true)
+        if not ok then
+            S.check = nil
+            Say("a AH não aceitou a busca: tente de novo")
+        end
+        return ok
+    end
+    check.pages = check.pages + 1
+    ok = Request(A.RequestMoreItemSearchResults, check.key)
+    if not ok then Decide(check, check.key) end
+    return true
+end
+
+-- A resposta e do item conferido? O nivel pode vir um pouco diferente, desde
+-- que nao seja o de outra linha conhecida.
+local function SameItem(key, row)
+    local mine = row.itemKey
+    if ID(key.itemID) ~= row.id then return false end
+    local level, suffix = Num(key.itemLevel) or 0, Num(key.itemSuffix) or 0
+    local wide = mine.itemLevel == 0 and mine.itemSuffix == 0       -- linha so por id
+    if suffix ~= mine.itemSuffix and not wide then return false end
+    if level > 0 and mine.itemLevel > 0 and level ~= mine.itemLevel then
+        return S.byKey[KeyString(CleanKey(key, row.id))] == nil
+    end
+    return true
+end
+
+local function OnItemResults(_, key)
+    local check = S.check
+    key = Table(key)
+    if not check or check.want == "search" or not key or not SameItem(key, check.row) then return end
+    local A = AH()
+    if check.pages < CHECK_PAGES and A.HasFullItemSearchResults and A.RequestMoreItemSearchResults
+        and Ask(A.HasFullItemSearchResults, key) == false then
+        check.want, check.key = "more", key
+        AdvanceCheck(check)
+        return
+    end
+    Decide(check, key)
+end
+
+function Scan.Inspect(row)
+    if type(row) ~= "table" or type(row.itemKey) ~= "table" or not ID(row.id) then return false, "?" end
+    -- a AH ocupada so atrasa: a busca sai assim que ela liberar
+    local why = Blocked({ ready = true })
+    if why then
+        Say(why)
+        return false, why
+    end
+    if type(AH().SendSearchQuery) ~= "function" then return Refuse("este cliente não tem a busca de item da AH") end
+    if row.loading or not row.item then return Refuse("os dados do item ainda estão carregando: clique de novo") end
+    local info, keyInfo = NS.ItemInfo(row.id), KeyInfo(row.itemKey)
+    if (info and info.stack > 1) or (keyInfo and NS.Plain(keyInfo.isCommodity) == true) then
+        return Refuse("item vendido por quantidade: compre na AH normal")
+    end
+    if not row.expected then return Refuse("este item não pode ser desencantado") end
+    if S.job then Scan.Stop("conferindo um item") end
+    S.quote, S.next = nil, nil
+    local check = { row = row, want = "search", pages = 1, untilAt = clock() + CHECK_TIMEOUT }
+    S.check = check
+    Say("conferindo ao vivo: %s", row.name)
+    if not AdvanceCheck(check) then return false, S.text end
+    return true
+end
+
+-- { row, auctionID, price, net, profit, roi, loss, worst, link, ilvl, at,
+--   ["until"] } ou nil. at e until sao de NS.Clock.
+function Scan.Quote()
+    local q = S.quote
+    if not q or clock() >= q["until"] then return nil end
+    return q
+end
+
+-------------------------------------------------------------------------------
+-- Compras lembradas: qual peca da bolsa foi comprada aqui
+-------------------------------------------------------------------------------
+local cleanBought
+local altSeen = false           -- as bolsas deste personagem ja foram olhadas
+
+local function Purchases()
+    local ah = Sec()
+    if type(ah.bought) ~= "table" then ah.bought = {} end
+    local list = ah.bought
+    if cleanBought == list then return list end
+    local good, now = {}, NS.Now()
+    for _, p in pairs(list) do
+        local id, cost = type(p) == "table" and ID(p.id), type(p) == "table" and Positive(p.cost)
+        if id and cost then
+            p.cost, p.t = cost, min(now, Num(p.t) or 0)
+            p.ilvl, p.suffix = Num(p.ilvl) or 0, Num(p.suffix) or 0
+            p.link, p.char, p.guid = Text(p.link), Text(p.char) or "?", Text(p.guid) or ""
+            p.used, p.kept = p.used == true, p.kept == true or nil
+            p.usedAt = Num(p.usedAt)
+            if type(p.had) ~= "table" then p.had = {} end
+            p.hadN = Num(p.hadN) or #p.had
+            if type(p.seen) ~= "table" then p.seen = {} end
+            good[#good + 1] = p
+        end
+    end
+    -- mesma hora: vale a ordem em que estavam
+    local order = {}
+    for i, p in ipairs(list) do if type(p) == "table" then order[p] = i end end
+    table.sort(good, function(a, b)
+        if a.t ~= b.t then return a.t < b.t end
+        return (order[a] or 0) < (order[b] or 0)
+    end)
+    ah.bought, cleanBought = good, good
+    return good
+end
+
+local function Open(p) return not p.used and not p.kept end
+
+-- pecas daquele id nas bolsas agora: lista de entradas
+local function Pieces(id)
+    local out = {}
+    if not (NS.Bags and NS.Bags.Each) then return out end
+    NS.Safe(NS.Bags.Each, function(e)
+        if e.id == id then out[#out + 1] = e end
     end)
     return out
 end
 
-function Scan.All() return S.rows end
+local function Guids(pieces)
+    local out = {}
+    for _, e in ipairs(pieces) do
+        if type(e.guid) == "string" then out[#out + 1] = e.guid end
+    end
+    return out
+end
 
--- O melhor desencante possivel com os precos de agora (cobre, ja sem a taxa).
--- Acima disso nenhum item da lucro.
-function Scan.Ceiling()
-    local opt, best = Opt(), 0
-    local qualities = {}
-    if opt.green then qualities[#qualities + 1] = 2 end
-    if opt.blue then qualities[#qualities + 1] = 3 end
-    if opt.epic then qualities[#qualities + 1] = 4 end
-    for _, q in ipairs(qualities) do
-        for _, c in ipairs({ WEAPON, ARMOR }) do
-            for ilvl = 5, NS.DETable.MAX_KNOWN do
-                local e = NS.DE.Expected({ quality = q, classID = c, ilvl = ilvl })
-                if e and e.net > best then best = e.net end
+local function Has(list, value)
+    for _, v in ipairs(list) do if v == value then return true end end
+    return false
+end
+
+-- O link da peca bate com o da compra? (so compara o que os dois dizem)
+local function LinkFits(p, link)
+    link = Text(link)
+    if not link or not p.link then return true end
+    if NS.DE.SuffixOf(link) ~= NS.DE.SuffixOf(p.link) then return false end
+    local info = NS.ItemInfo(link)
+    return not info or p.ilvl <= 0 or info.ilvl == p.ilvl
+end
+
+-- Compra de outro personagem so vale depois de olhar o que ja havia aqui.
+local function Mine(p)
+    local me = Me()
+    return p.char == me or p.seen[me] ~= nil
+end
+
+local function OldCopies(p)
+    local me = Me()
+    return p.char == me and p.hadN or Num(p.seen[me]) or 0
+end
+
+function Scan.Bought(entry)
+    local id = type(entry) == "table" and ID(entry.id)
+    if not id then return nil end
+    local list, guid = Purchases(), Text(entry.guid)
+    if guid then
+        for _, p in ipairs(list) do
+            if p.guid == guid then return Open(p) and p.cost or nil end
+        end
+        for _, p in ipairs(list) do
+            if p.id == id and Open(p) and p.guid == "" and Mine(p) and not Has(p.had, guid) and LinkFits(p, entry.link) then
+                p.guid = guid
+                BuysChanged()
+                return p.cost
+            end
+        end
+        return nil
+    end
+    -- sem guid: pela contagem. As pecas mais novas (as ultimas) sao as compradas.
+    local open = {}
+    for _, p in ipairs(list) do
+        if p.id == id and Open(p) and p.guid == "" and Mine(p) and LinkFits(p, entry.link) then open[#open + 1] = p end
+    end
+    if #open == 0 then return nil end
+    local total, position = 0, nil
+    for _, e in ipairs(Pieces(id)) do
+        if LinkFits(open[1], e.link) then
+            total = total + 1
+            if e.bag == entry.bag and e.slot == entry.slot then position = total end
+        end
+    end
+    local marked = min(#open, max(0, total - OldCopies(open[1])))
+    local index = position and position - (total - marked)
+    return index and index >= 1 and open[index] and open[index].cost or nil
+end
+
+-- A fila desencantou esta peca. -> custo ou nil
+function Scan.Consumed(pending)
+    if type(pending) ~= "table" then return nil end
+    local guid, id, cost = Text(pending.guid), ID(pending.id), Num(pending.bought)
+    local hit
+    for _, p in ipairs(Purchases()) do
+        if Open(p) then
+            if guid then
+                if p.guid == guid then hit = p break end
+            elseif cost and p.id == id and p.guid == "" and LinkFits(p, pending.link) then
+                if p.cost == cost then hit = p break end
+                hit = hit or p
             end
         end
     end
-    return best
+    if not hit then return nil end
+    hit.used, hit.usedAt = true, NS.Now()
+    BuysChanged()
+    return hit.cost
 end
 
--------------------------------------------------------------------------------
--- 1. Procurar
--------------------------------------------------------------------------------
-local function Query()
-    local opt = Opt()
-    local filters = {}
-    local F = Enum and Enum.AuctionHouseFilter or {}
-    if opt.green and F.UncommonQuality then filters[#filters + 1] = F.UncommonQuality end
-    if opt.blue and F.RareQuality then filters[#filters + 1] = F.RareQuality end
-    if opt.epic and F.EpicQuality then filters[#filters + 1] = F.EpicQuality end
-    local classes = {}
-    if opt.weapons then classes[#classes + 1] = { classID = WEAPON } end
-    if opt.armor then classes[#classes + 1] = { classID = ARMOR } end
-    return { searchString = "", sorts = Sorts(), filters = filters, itemClassFilters = classes }
+-- Compradas e ainda nao desencantadas, da mais velha pra mais nova.
+function Scan.Pending()
+    local out = {}
+    for _, p in ipairs(Purchases()) do
+        if Open(p) then out[#out + 1] = p end
+    end
+    return out
 end
 
-local function Finish(text, ...)
-    S.phase, S.pending, S.done = "idle", nil, true
-    local good = #Scan.Rows()
-    if text then
-        SetStatus(text, ...)
-    elseif good > 0 then
-        SetStatus("Pronto: %d itens vistos, %d dão lucro. Clique numa linha pra conferir.", S.seen, good)
+-- which = posicao em Scan.Pending() ou a propria compra. O jogador vai ficar
+-- com a peca: ela deixa de ser "comprada pra desencantar" pra sempre.
+function Scan.Forget(which)
+    local p
+    if type(which) == "table" then
+        for _, x in ipairs(Purchases()) do if x == which and Open(x) then p = x end end
     else
-        SetStatus("Pronto: %d itens vistos, nenhum dá lucro com as regras de agora.", S.seen)
+        p = Scan.Pending()[Num(which) or 0]
     end
-    if good > 0 and Opt().sound and PlaySound then pcall(PlaySound, 8959, "Master") end
-end
-
-function Scan.IsRunning() return S.phase == "browse" end
-function Scan.Phase() return S.phase end
-function Scan.Status() return S.status end
-function Scan.Progress() return { seen = S.seen, pages = S.pages, done = S.done, ceiling = S.ceiling } end
-function Scan.Quote() return S.quote end
-function Scan.Selected() return S.selected end
-
-function Scan.Stop(text)
-    if S.phase == "browse" then
-        S.phase, S.pending = "idle", nil
-        SetStatus(text or "Parado: %d itens vistos.", S.seen)
-    end
-end
-
--- Comeca a procura. Devolve true se a busca saiu.
-function Scan.Start()
-    local A = AH()
-    if not S.ahOpen then SetStatus("Abra a casa de leilões.") return false end
-    if not (A and A.SendBrowseQuery and A.GetBrowseResults) then
-        SetStatus("Este cliente não tem a busca de categoria da AH.")
-        return false
-    end
-    if S.phase == "purchase" then SetStatus("Esperando a AH confirmar a compra...") return false end
-    if MercadorBuying() then SetStatus("O Mercador está comprando: espere ele terminar.") return false end
-    if NS.InCombat() then SetStatus("Em combate: procure depois da luta.") return false end
-    local opt = Opt()
-    if not (opt.green or opt.blue or opt.epic) or not (opt.weapons or opt.armor) then
-        SetStatus("Marque pelo menos uma qualidade e um tipo de item.")
-        return false
-    end
-    if not Ready() then SetStatus("A AH está ocupada. Clique de novo em 1 segundo.") return false end
-
-    S.ceiling = Scan.Ceiling()
-    if S.ceiling <= 0 then
-        SetStatus("Sem preço de material: atualize o Mercador ou pesquise os materiais na AH.")
-        return false
-    end
-    S.rows, S.byKey, S.seen, S.pages, S.done = {}, {}, 0, 1, false
-    S.quote, S.selected = nil, nil
-    S.phase = "browse"
-    S.pending = { kind = "browse", untilAt = clock() + PAGE_TIMEOUT, pages = 1 }
-    local ok = pcall(A.SendBrowseQuery, Query())
-    if not ok then
-        S.phase, S.pending = "idle", nil
-        SetStatus("A AH não aceitou a busca. Tente de novo.")
-        return false
-    end
-    SetStatus("Lendo a AH...")
+    if not p then return false end
+    p.kept, p.usedAt = true, NS.Now()
+    BuysChanged()
     return true
 end
 
-local function OnBrowse()
-    local p = S.pending
-    if not (S.phase == "browse" and p and p.kind == "browse") then return end
-    local A = AH()
-    local ok, results = pcall(A.GetBrowseResults)
-    if not ok or type(results) ~= "table" then return end
-    local added, cheapest = 0, nil
-    for _, r in ipairs(results) do
-        local key, price = r.itemKey, NS.Plain(r.minPrice)
-        if type(key) == "table" and type(NS.Plain(key.itemID)) == "number" and type(price) == "number" and price > 0 then
-            local ks = KeyString(key)
-            local row = S.byKey[ks]
-            if not row then
-                row = {
-                    key = { itemID = key.itemID, itemLevel = key.itemLevel or 0, itemSuffix = key.itemSuffix or 0,
-                        battlePetSpeciesID = key.battlePetSpeciesID or 0 },
-                    keyStr = ks, price = price, qty = tonumber(NS.Plain(r.totalQuantity)) or 1,
-                }
-                S.byKey[ks] = row
-                S.rows[#S.rows + 1] = row
-                S.seen = S.seen + 1
-                added = added + 1
-                if not cheapest or price < cheapest then cheapest = price end
-                if not Evaluate(row) then
-                    NS.WhenItem(key.itemID, function()
-                        if S.byKey[ks] == row and Evaluate(row) then Notify() end
-                    end)
-                end
-            elseif row.price ~= price then
-                row.price = price
-                if row.ready and row.expected then
-                    row.profit = row.net - price
-                    row.roi = price > 0 and (row.profit / price * 100) or 0
-                end
-            end
-        end
+function Scan.Spent() return S.spent end
+
+-- Pagina "Comprados": { cost, count, pending, pendingCost, profit }
+function Scan.Totals()
+    local out = { cost = 0, count = 0, pending = 0, pendingCost = 0, profit = nil }
+    for _, p in ipairs(Purchases()) do
+        out.count, out.cost = out.count + 1, out.cost + p.cost
+        if Open(p) then out.pending, out.pendingCost = out.pending + 1, out.pendingCost + p.cost end
     end
-    p.untilAt = clock() + PAGE_TIMEOUT
-    -- resposta vazia logo de cara pode ser a AH ainda montando a lista:
-    -- espera um pouco (o relogio fecha se nada vier)
-    if S.seen == 0 and #results == 0 then
-        p.emptyAt = p.emptyAt or clock()
+    if NS.Queue and NS.Queue.Totals then
+        local ok, totals = NS.Safe(NS.Queue.Totals, "tudo")
+        if ok and type(totals) == "table" then out.profit = Num(totals.profit) end
+    end
+    return out
+end
+
+-- Uma vez por sessao, com as bolsas ja lidas: o que este personagem ja tinha
+-- nao foi comprado por outro; e compra velha sai da lista.
+local function ReviewPurchases()
+    if altSeen then return end
+    altSeen = true
+    local me, now = Me(), NS.Now()
+    local list, keep, lost = Purchases(), {}, 0
+    for _, p in ipairs(list) do
+        if Open(p) and p.guid == "" and p.char ~= me and p.seen[me] == nil then
+            local pieces = Pieces(p.id)
+            for _, guid in ipairs(Guids(pieces)) do p.had[#p.had + 1] = guid end
+            p.seen[me] = #pieces
+        end
+        local stay = now - (p.usedAt or p.t) < KEEP_DAYS
+        if not stay and Open(p) then
+            if p.guid == "" then lost = lost + 1 else stay = Has(Guids(Pieces(p.id)), p.guid) end
+        end
+        if stay then keep[#keep + 1] = p end
+    end
+    if #keep == #list then return end
+    Sec().bought, cleanBought = keep, keep
+    if lost > 0 then NS.Print("%d compra(s) de mais de 30 dias não chegou às bolsas: tirei da lista.", lost) end
+    BuysChanged()
+end
+
+local function Remember(buy, how)
+    local list = Purchases()
+    list[#list + 1] = {
+        t = NS.Now(), id = buy.row.id, ilvl = buy.ilvl, suffix = NS.DE.SuffixOf(buy.link), link = buy.link, cost = buy.price,
+        auctionID = buy.auctionID, char = Me(), had = buy.had, hadN = buy.hadN, seen = {}, guid = "", used = false,
+        name = buy.row.name, quality = buy.row.quality, net = buy.net, how = how,
+    }
+    -- limite: sai primeiro o historico, nunca uma peca ainda esperando
+    while #list > BOUGHT_MAX do
+        local drop = 1
+        for i, p in ipairs(list) do if not Open(p) then drop = i break end end
+        table.remove(list, drop)
+    end
+end
+
+-------------------------------------------------------------------------------
+-- Comprar (2o clique)
+-------------------------------------------------------------------------------
+local function MoneyNow() return Num(Ask(GetMoney)) end
+
+-- "comprado" | "igual" | "outro" pelo ouro na bolsa
+local function MoneySays(buy)
+    local now = MoneyNow()
+    if now and buy.before - now == buy.price then return "comprado" end
+    return now == buy.before and "igual" or "outro"
+end
+
+local function Succeed(buy, how)
+    if S.buy == buy then S.buy = nil end
+    if buy.doubt then S.doubt = max(0, S.doubt - buy.price) end
+    S.unsure[buy.auctionID] = nil
+    S.skip[buy.auctionID] = true
+    S.spent = S.spent + buy.price
+    Remember(buy, how)
+    local row = buy.row
+    row.quantity = max(0, (row.quantity or 1) - 1)
+    -- o preco do proximo so se sabe conferindo de novo
+    row.price, row.recheck = nil, row.quantity > 0 or nil
+    Settle(row)
+    if row.quantity > 0 then S.next = row else S.next = nil end
+    if how == "ouro" then
+        Say("comprado: %s por %s (confirmado pelo ouro). Chega pelo correio.", row.name, NS.Money(buy.price))
+    else
+        Say("comprado: %s por %s. Chega pelo correio.", row.name, NS.Money(buy.price))
+    end
+    BuysChanged()
+end
+
+-- Ninguem sabe se comprou: nao tenta de novo e nao oferece mais este leilao.
+local function Unconfirmed(buy)
+    S.buy = nil
+    S.skip[buy.auctionID] = true
+    S.unsure[buy.auctionID] = buy           -- se a confirmacao chegar atrasada, anota
+    buy.doubt = true
+    S.doubt = S.doubt + buy.price
+    Say("sem confirmação: confira o correio antes de tentar de novo")
+end
+
+local function Rejected(buy)
+    S.buy = nil
+    S.unsure[buy.auctionID] = buy
+    Say("a AH recusou: nada foi comprado")
+end
+
+local function ByMoney(buy, whenEqual)
+    local says = MoneySays(buy)
+    if says == "comprado" then return Succeed(buy, "ouro") end
+    if says == "igual" and whenEqual then return whenEqual(buy) end
+    Unconfirmed(buy)
+end
+
+function Scan.Buy()
+    if S.buy then return false, NS.T("esperando a AH confirmar a compra") end
+    local q = S.quote
+    if not q then return false, NS.T("confira o item primeiro") end
+    if clock() >= q["until"] then
+        S.quote = nil
+        return Refuse("a cotação venceu: clique na linha para conferir de novo")
+    end
+    local why = Blocked()
+    if why then
+        Say(why)
+        return false, why
+    end
+    local A, row = AH(), q.row
+    if type(A.PlaceBid) ~= "function" then return Refuse("este cliente não deixa comprar por aqui: compre na AH normal") end
+    -- o mesmo leilao, pelo mesmo preco que esta no botao
+    local offer
+    for _, o in ipairs((Offers(q.key, row.id))) do
+        if o.auctionID == q.auctionID then offer = o break end
+    end
+    if not offer or offer.price ~= q.price or offer.ilvl ~= q.ilvl then
+        S.quote = nil
+        return Refuse("o leilão mudou: clique na linha para conferir de novo")
+    end
+    local money = MoneyNow()
+    if not money or q.price > money then
+        S.quote = nil
+        return Refuse("ouro insuficiente")
+    end
+    local budget = Opt("budget")
+    if budget > 0 and S.spent + S.doubt + q.price > budget then
+        S.quote = nil
+        return Refuse("passa do orçamento da sessão (%s)", NS.Money(budget))
+    end
+    local broken, e = TryOffer(row, offer)
+    if broken then
+        S.quote = nil
+        UpdateRow(row, offer)
+        return Refuse("não vale mais com os preços de agora (%s)", Scan.ReasonText(broken))
+    end
+    local pieces = Pieces(row.id)
+    local buy = {
+        auctionID = q.auctionID, price = q.price, link = q.link, ilvl = q.ilvl, row = row, net = e.net,
+        at = clock(), untilAt = clock() + BUY_TIMEOUT, before = money, had = Guids(pieces), hadN = #pieces,
+    }
+    -- marcado ANTES do lance: um segundo clique ja encontra a compra em curso
+    S.quote, S.buy = nil, buy
+    Say("esperando a AH confirmar a compra")
+    local ok = pcall(A.PlaceBid, buy.auctionID, buy.price)
+    if not ok and S.buy == buy then
+        S.buy = nil
+        S.skip[buy.auctionID] = true
+        S.unsure[buy.auctionID] = buy
+        return Refuse("a AH recusou a compra: confira na AH normal")
+    end
+    return true
+end
+
+local function OnPurchase(_, rawID)
+    local id, buy = Num(rawID), S.buy
+    if buy and id == buy.auctionID then return Succeed(buy, "evento") end
+    if id then
+        if S.unsure[id] then Succeed(S.unsure[id], "atrasado") end      -- de outro leilao: ignora
         return
     end
-    p.emptyAt = nil
-    local full = true
-    if A.HasFullBrowseResults then
-        local okF, f = pcall(A.HasFullBrowseResults)
-        if okF then full = f ~= false end
-    end
-    if full then return Finish() end
-    -- pagina nova so com item mais caro que o melhor desencante: acabou
-    if added > 0 and cheapest and cheapest > S.ceiling then return Finish() end
-    if p.pages >= (Opt().maxPages or 40) then
-        return Finish("Parei em %d páginas: %d itens vistos. Aumente o limite nos ajustes pra ler mais.", p.pages, S.seen)
-    end
-    p.more = true           -- o relogio pede a proxima pagina quando a AH liberar
-    SetStatus("Lendo a AH: %d itens vistos...", S.seen)
+    -- numero ilegivel: so o ouro decide, e so se ja decidiu
+    if buy and MoneySays(buy) == "comprado" then Succeed(buy, "ouro") end
 end
 
 -------------------------------------------------------------------------------
--- 2. Conferir: leiloes de um item, o mais barato primeiro
+-- Relogio e falhas
 -------------------------------------------------------------------------------
-local function SameKey(a, b)
-    if type(a) ~= "table" or type(b) ~= "table" then return false end
-    if a.itemID ~= b.itemID then return false end
-    -- a resposta pode vir sem nivel ou sufixo: so compara o que veio
-    if a.itemSuffix ~= nil and b.itemSuffix ~= nil and (a.itemSuffix or 0) ~= (b.itemSuffix or 0) then return false end
-    if (a.itemLevel or 0) > 0 and (b.itemLevel or 0) > 0 and a.itemLevel ~= b.itemLevel then return false end
-    return true
-end
-
-local function Collect(key)
-    local A = AH()
-    local offers = {}
-    local okN, n = pcall(A.GetNumItemSearchResults, key)
-    n = okN and tonumber(n) or 0
-    for i = 1, n do
-        local ok, x = pcall(A.GetItemSearchResultInfo, key, i)
-        if ok and type(x) == "table" and not x.containsOwnerItem then
-            local link = NS.Plain(x.itemLink)
-            local linked = type(link) == "string" and tonumber(link:match("item:(%d+)"))
-            local buyout = NS.Plain(x.buyoutAmount)
-            if (not linked or linked == key.itemID) and type(buyout) == "number" and buyout > 0 then
-                offers[#offers + 1] = { auction = NS.Plain(x.auctionID), price = buyout,
-                    qty = math.max(1, tonumber(NS.Plain(x.quantity)) or 1), link = link, index = i }
+local function TickJob(job, now)
+    if job.phase == "candidatos" then
+        local _, pending = Scan.Candidates()
+        if pending == 0 or now >= job.dataUntil then PrepareKeys(job) end
+        return
+    elseif job.phase == "itens" then
+        if now >= job.itemsUntil or ItemsReady(job) then SendKeys(job) end
+        return
+    elseif job.phase == "loading" then
+        if now >= job.loadUntil or Loading() == 0 then Finish(job) end
+        return
+    end
+    if job.slicing then return end
+    if job.want then
+        Advance(job)
+        -- a AH nao libera nunca: melhor parar do que ficar esperando calado
+        if SystemReady() then
+            job.busyAt = nil
+        elseif S.job == job then
+            job.busyAt = job.busyAt or now
+            if now - job.busyAt >= BUSY_TIMEOUT then
+                if job.seen > 0 then return End(job, "a AH parou de responder: %d itens vistos", job.seen) end
+                Fail(job, "a AH está ocupada demais: tente mais tarde")
             end
         end
-    end
-    table.sort(offers, function(a, b)
-        if a.price ~= b.price then return a.price < b.price end
-        return a.index < b.index
-    end)
-    return offers
-end
-
--- Por que esta oferta nao pode virar compra (nil = pode).
-local function BuyBlock(row, offer)
-    local opt = Opt()
-    if not offer then return "O leilão sumiu: alguém comprou ou cancelou." end
-    if offer.qty ~= 1 then return "Vários leilões juntos nesse preço: compre pela aba Comprar da AH." end
-    if not offer.auction then return "O jogo não deu o número do leilão." end
-    local profit = row.net - offer.price
-    if profit < (opt.minProfit or 0) then
-        return NS.T("O preço agora é %s: o lucro cai pra %s, abaixo do seu mínimo.", NS.Money(offer.price), NS.Money(profit))
-    end
-    local roi = offer.price > 0 and (profit / offer.price * 100) or 0
-    if roi < (opt.minROI or 0) then
-        return NS.T("O preço agora é %s: o retorno cai pra %d%%, abaixo do seu mínimo.", NS.Money(offer.price), floor(roi))
-    end
-    if (opt.budget or 0) > 0 and offer.price > opt.budget then
-        return NS.T("Acima do seu teto por item (%s).", NS.Money(opt.budget))
-    end
-    if GetMoney and offer.price > (GetMoney() or 0) then return "Ouro insuficiente." end
-end
-
-function Scan.CancelQuote()
-    if S.quote then
-        S.quote = nil
-        Notify()
+    elseif job.emptyAt and now - job.emptyAt >= 2 then
+        End(job, "nada à venda com esses filtros agora")
+    elseif job.nextAt then
+        if now >= job.nextAt then NextBatch(job) end
+    elseif now >= job.untilAt then
+        NoAnswer(job)
     end
 end
 
--- Clique na linha: busca ao vivo e monta a cotacao.
-function Scan.Inspect(row)
-    local A = AH()
-    if type(row) ~= "table" or not row.key then return false end
-    if S.phase == "purchase" then SetStatus("Esperando a AH confirmar a compra...") return false end
-    if not (A and A.SendSearchQuery) then SetStatus("Este cliente não tem a busca de item da AH.") return false end
-    if not row.ready or row.skip or not row.expected then SetStatus("Este item não tem conta de desencantar.") return false end
-    if S.phase == "browse" then Scan.Stop("Procura pausada pra conferir o item.") end
-    if MercadorBuying() then SetStatus("O Mercador está comprando: espere ele terminar.") return false end
-    if not Ready() then SetStatus("A AH está ocupada. Clique de novo em 1 segundo.") return false end
-    S.selected, S.quote = row, nil
-    S.phase = "detail"
-    S.pending = { kind = "detail", row = row, untilAt = clock() + DETAIL_TIMEOUT, pages = 1 }
-    local ok = pcall(A.SendSearchQuery, row.key, Sorts(), true)
-    if not ok then
-        S.phase, S.pending = "idle", nil
-        SetStatus("A AH não aceitou a busca. Tente de novo.")
-        return false
-    end
-    SetStatus("Conferindo ao vivo: %s", row.name or "?")
-    return true
-end
-
-local function OnItemResults(key)
-    local p = S.pending
-    if not (S.phase == "detail" and p and p.kind == "detail" and SameKey(key, p.row.key)) then return end
-    local A = AH()
-    local useKey = (type(key) == "table" and (key.itemLevel or 0) > 0) and key or p.row.key
-    if A.HasFullItemSearchResults and p.pages < 3 then
-        local ok, full = pcall(A.HasFullItemSearchResults, useKey)
-        if ok and full == false then
-            p.more, p.moreKey = true, useKey
-            p.untilAt = clock() + DETAIL_TIMEOUT
-            return
+local function Tick()
+    local now = clock()
+    if S.quote and now >= S.quote["until"] then CancelQuote("a cotação venceu: clique na linha para conferir de novo") end
+    if S.buy and now >= S.buy.untilAt then ByMoney(S.buy) end
+    local check = S.check
+    if check then
+        AdvanceCheck(check)
+        if S.check == check and now >= check.untilAt then
+            S.check = nil
+            Say("a AH não respondeu, clique de novo")
         end
     end
-    local row = p.row
-    S.phase, S.pending = "idle", nil
-    local offers = Collect(useKey)
-    local first = offers[1]
-    if not first then
-        row.gone = true
-        return SetStatus("Nada listado agora nesse item.")
-    end
-    if first.price ~= row.price then
-        row.price = first.price
-        row.profit = row.net - first.price
-        row.roi = first.price > 0 and (row.profit / first.price * 100) or 0
-    end
-    local block = BuyBlock(row, first)
-    if block then return SetStatus(block) end
-    S.quote = {
-        auction = first.auction, price = first.price, row = row, key = useKey, link = first.link,
-        profit = row.net - first.price, untilAt = clock() + (Opt().quoteSeconds or 8),
-    }
-    SetStatus("Confirma: %s por %s (lucro estimado %s). Clique em Comprar.", row.name or "?", NS.Money(first.price),
-        NS.Money(S.quote.profit))
+    if S.job then TickJob(S.job, now) end
 end
 
--------------------------------------------------------------------------------
--- 3. Comprar: sempre clique do jogador
--------------------------------------------------------------------------------
-function Scan.Buy()
-    local A = AH()
-    local q = S.quote
-    if not q then return false end
-    if S.phase ~= "idle" or not Ready() then
-        SetStatus("A AH está ocupada. Clique de novo em 1 segundo.")
-        return false
+-- A AH jogou fora um pedido: vai mais devagar e pede de novo.
+local function OnDropped()
+    BadAnswer()
+    if S.buy then return ByMoney(S.buy, Rejected) end
+    if S.check and S.check.want ~= "search" then
+        S.check = nil
+        Say("a AH segurou a busca: clique de novo")
     end
-    if clock() >= q.untilAt then
-        S.quote = nil
-        SetStatus("A cotação venceu. Clique na linha pra conferir de novo.")
-        return false
+    local job = S.job
+    if not job or job.phase or job.want or not job.sent then return end
+    job.drops = (job.drops or 0) + 1
+    if job.drops > MAX_DROPS then
+        if job.seen > 0 then return End(job, "a AH parou de responder: %d itens vistos", job.seen) end
+        return Fail(job, "a AH está ocupada demais: tente mais tarde")
     end
-    -- confere de novo: o mesmo leilao, o mesmo preco
-    local first = Collect(q.key)[1]
-    if not first or first.auction ~= q.auction or first.price ~= q.price then
-        S.quote = nil
-        SetStatus("O leilão mudou. Clique na linha pra conferir de novo.")
-        return false
-    end
-    local block = BuyBlock(q.row, first)
-    if block then
-        S.quote = nil
-        SetStatus(block)
-        return false
-    end
-    if not A.PlaceBid then
-        S.quote = nil
-        SetStatus("Este cliente não deixa comprar por aqui: compre pela aba Comprar da AH.")
-        return false
-    end
-    S.phase = "purchase"
-    S.pending = { kind = "purchase", auction = q.auction, row = q.row, cost = q.price, untilAt = clock() + PURCHASE_TIMEOUT }
-    S.quote = nil
-    local ok = pcall(A.PlaceBid, q.auction, q.price)
-    if not ok then
-        S.phase, S.pending = "idle", nil
-        SetStatus("A AH recusou a compra. Confira na AH normal.")
-        return false
-    end
-    SetStatus("Esperando a AH confirmar a compra...")
-    return true
-end
-
-local function OnPurchase(auctionID)
-    local p = S.pending
-    if not (S.phase == "purchase" and p and p.kind == "purchase") then return end
-    if auctionID ~= nil and NS.Plain(auctionID) ~= nil and auctionID ~= p.auction then return end
-    S.phase, S.pending = "idle", nil
-    local row, opt = p.row, Opt()
-    opt.bought[#opt.bought + 1] = { t = NS.Now(), id = row.id, name = row.name, ilvl = row.ilvl,
-        quality = row.quality, cost = p.cost, net = row.net }
-    while #opt.bought > MAX_BOUGHT do table.remove(opt.bought, 1) end
-    if type(opt.pending[row.id]) ~= "table" then opt.pending[row.id] = {} end
-    table.insert(opt.pending[row.id], p.cost)
-    S.spent, S.buys = S.spent + p.cost, S.buys + 1
-    row.qty = (row.qty or 1) - 1
-    if row.qty <= 0 then row.gone = true end
-    S.selected = nil
-    SetStatus("Comprado: %s por %s. Ele chega no correio.", row.name or "?", NS.Money(p.cost))
-    NS.Emit("COMPROU", row.id, p.cost)
-end
-
--------------------------------------------------------------------------------
--- O que foi comprado pra desencantar
--------------------------------------------------------------------------------
--- Custo do item mais antigo comprado e ainda nao desencantado (ou nil).
-function Scan.CostOf(itemID)
-    local list = Opt().pending[tonumber(itemID) or 0]
-    if type(list) == "table" then return tonumber(list[1]) end
-end
-
--- Quantos deste item foram comprados e ainda nao desencantados.
-function Scan.PendingCount(itemID)
-    local list = Opt().pending[tonumber(itemID) or 0]
-    return type(list) == "table" and #list or 0
-end
-
--- Tira um da lista (o item foi desencantado, vendido ou descartado). -> custo ou nil
-function Scan.Consume(itemID)
-    itemID = tonumber(itemID) or 0
-    local pending = Opt().pending
-    local list = pending[itemID]
-    if type(list) ~= "table" or #list == 0 then return nil end
-    local cost = tonumber(table.remove(list, 1))
-    if #list == 0 then pending[itemID] = nil end
-    return cost
-end
-
-function Scan.Bought() return Opt().bought end
-function Scan.Session() return { spent = S.spent, buys = S.buys } end
-
--------------------------------------------------------------------------------
--- Falhas e relogio
--------------------------------------------------------------------------------
-local function OnThrottled()
-    local p = S.pending
-    if not p then return end
-    if p.kind == "browse" then
-        p.more = true
-        p.retryAt = clock() + 1
-    elseif p.kind == "detail" then
-        S.phase, S.pending = "idle", nil
-        SetStatus("A AH segurou a busca. Clique na linha de novo.")
+    if job.at == 0 then
+        job.want = "first"
+    else
+        job.want = "more"
+        if job.kind == "completa" then job.pages = job.pages - 1 else job.batchPages = job.batchPages - 1 end
     end
 end
 
 local function OnError()
-    local p = S.pending
-    if p and p.kind == "purchase" then
-        S.phase, S.pending = "idle", nil
-        return SetStatus("A AH deu erro na compra. Confira o correio e a AH normal antes de tentar de novo.")
+    if S.buy then return ByMoney(S.buy, Rejected) end
+    if S.check and S.check.want ~= "search" then
+        S.check = nil
+        Say("a AH deu erro na busca: clique de novo")
     end
-    OnThrottled()
 end
 
-local function Tick()
-    local p, now = S.pending, clock()
-    if S.quote and now >= S.quote.untilAt then
-        S.quote = nil
-        SetStatus("A cotação venceu. Clique na linha pra conferir de novo.")
-    end
-    if not p then return end
-    local A = AH()
-    if p.more and (not p.retryAt or now >= p.retryAt) and Ready() then
-        p.more, p.retryAt = nil, nil
-        p.pages = p.pages + 1
-        p.untilAt = now + ((p.kind == "browse") and PAGE_TIMEOUT or DETAIL_TIMEOUT)
-        if p.kind == "browse" then
-            S.pages = p.pages
-            if not (A.RequestMoreBrowseResults and pcall(A.RequestMoreBrowseResults)) then Finish() end
-        elseif p.kind == "detail" then
-            if not (A.RequestMoreItemSearchResults and pcall(A.RequestMoreItemSearchResults, p.moreKey or p.row.key)) then
-                p.pages = 99
-                OnItemResults(p.moreKey or p.row.key)
-            end
-        end
-        return
-    end
-    if p.kind == "browse" and p.emptyAt and now - p.emptyAt >= 2 then
-        return Finish("Nada à venda com esses filtros agora.")
-    end
-    if now < p.untilAt then return end
-    -- sem resposta
-    if p.kind == "browse" then
-        if S.seen > 0 then
-            Finish("A AH parou de responder: %d itens vistos.", S.seen)
+local function OnBrowseFailure()
+    local job = S.job
+    if job and job.sent and not job.phase and not job.want and not job.slicing then NoAnswer(job) end
+end
+
+-------------------------------------------------------------------------------
+-- Estado e linhas pra tela
+-------------------------------------------------------------------------------
+function Scan.State()
+    local mode, job = "parado", S.job
+    if S.buy then
+        mode = "comprando"
+    elseif S.check then
+        mode = "conferindo"
+    elseif Scan.Quote() then
+        mode = "confirmar"
+    elseif job then
+        if job.held and job.want or job.phase == "loading" then
+            mode = "esperando"
         else
-            S.phase, S.pending = "idle", nil
-            SetStatus("A AH não respondeu. Tente de novo.")
+            mode = job.kind == "completa" and "completa" or "candidatos"
         end
-    elseif p.kind == "detail" then
-        S.phase, S.pending = "idle", nil
-        SetStatus("A AH não respondeu. Clique na linha de novo.")
-    elseif p.kind == "purchase" then
-        S.phase, S.pending = "idle", nil
-        SetStatus("Compra sem confirmação. Confira o correio antes de tentar de novo.")
     end
+    return { mode = mode, text = S.text, done = S.done, total = S.total, found = S.found, startedAt = S.startedAt,
+        stopReason = S.stopReason, kind = S.kind, pages = S.pages, loading = Loading(), next = S.next, open = S.ahOpen }
 end
-Scan.Tick = Tick
 
+local function BoughtRows()
+    local list, out = Purchases(), {}
+    for i = #list, 1, -1 do
+        local p = list[i]
+        out[#out + 1] = { key = string.format("%d:%d:%d", p.id, p.ilvl, p.suffix), id = p.id, ilvl = p.ilvl, link = p.link,
+            name = Text(p.name) or "item " .. p.id, quality = Num(p.quality), price = p.cost, net = Num(p.net), quantity = 1,
+            seenAt = p.t, purchase = p, arrived = p.guid ~= "", used = p.used, kept = p.kept == true, listed = false }
+    end
+    return out
+end
+
+local function ListRows()
+    local list, out, taken, live = List(), {}, {}, {}
+    for _, row in ipairs(S.rows) do
+        live[row.id] = live[row.id] or {}
+        table.insert(live[row.id], row)
+    end
+    for key, entry in pairs(list) do
+        local best
+        for _, row in ipairs(live[entry.id] or {}) do
+            if not taken[row] and row.price and EntryFits(entry, row) and (not best or row.price < best.price) then best = row end
+        end
+        local row = best or ListRow(key, entry)
+        taken[row] = true
+        Judge(row, entry)
+        row.listKey = key
+        if not row.price and row.reason == "sem_leilao" and not S.absent[row.id] then row.reason = "nao_visto" end
+        out[#out + 1] = row
+    end
+    return out
+end
+
+-- -> linhas, escondidas por motivo. view = "achados" | "lista" | "candidatos" | "comprados"
+function Scan.Rows(view)
+    local hidden = { sem_preco = 0, prejuizo = 0, caro = 0 }
+    view = view or "achados"
+    if view == "lista" then return Sorted(ListRows()), hidden end
+    if view == "candidatos" then
+        local rows = Scan.Candidates()
+        return rows, hidden
+    end
+    if view == "comprados" then return BoughtRows(), hidden end
+    local out = {}
+    for _, row in ipairs(S.rows) do
+        if Judge(row, EntryOf(row)) then
+            out[#out + 1] = row
+        else
+            hidden[row.reason] = (hidden[row.reason] or 0) + 1
+        end
+    end
+    return Sorted(out), hidden
+end
+
+-- -> valor liquido estimado, detalhes (DE.Expected); nil = sem dados ou nao desencanta
+function Scan.Value(id, ilvl, quality, classID)
+    id = ID(id)
+    local item = id and BuildItem(id, ilvl, quality, classID)
+    local e = item and NS.DE.Expected(item)
+    if not e then return nil end
+    return e.net, e
+end
+
+function Scan.MaxPay(id, ilvl, quality, classID)
+    local _, e = Scan.Value(id, ilvl, quality, classID)
+    return Ceiling(e)
+end
+
+-------------------------------------------------------------------------------
+-- Editar a lista salva
+-------------------------------------------------------------------------------
+-- item = linha, link ou id. -> chave | false, motivo
+function Scan.ListAdd(item, copper)
+    local key, name, quality, src
+    if type(item) == "table" and not NS.IsSecret(item) and type(item.itemKey) == "table" and ID(item.id) then
+        key = CleanKey(item.itemKey, item.id)
+        name, quality = Text(item.name), Num(item.quality)
+        src = item.src == "mercador" and "mercador" or (item.src == "ah" and "achado") or "manual"
+    else
+        item = NS.Plain(item)
+        local id = NS.ItemIDFrom(item)
+        if not id then return false, NS.T("isso não é um item") end
+        local link = type(item) == "string" and item:find("item:", 1, true) and item or nil
+        local info = NS.ItemInfo(link or id)
+        key = { itemID = id, itemLevel = info and info.ilvl or 0, itemSuffix = NS.DE.SuffixOf(link), battlePetSpeciesID = 0 }
+        name = (info and info.name) or (link and link:match("|h%[(.-)%]|h"))
+        quality, src = info and info.quality, "manual"
+    end
+    if not IsGear((Instant(key.itemID))) then return false, NS.T("só armas e armaduras") end
+    local list, ks = List(), KeyString(key)
+    local e = list[ks]
+    if not e then
+        local n = 0
+        for _ in pairs(list) do n = n + 1 end
+        if n >= LIST_MAX then return false, NS.T("a lista está cheia (%d itens)", LIST_MAX) end
+        e = { id = key.itemID, ilvl = key.itemLevel, suffix = key.itemSuffix, max = 0, added = NS.Now(), src = src }
+        list[ks], listByID = e, nil
+    end
+    e.name, e.quality = name or e.name or "item " .. key.itemID, quality or e.quality or 0
+    if copper ~= nil then e.max = max(0, floor(Num(copper) or 0)) end
+    Notify()
+    return ks
+end
+
+function Scan.ListRemove(key)
+    local list = List()
+    if NS.IsSecret(key) or key == nil or not list[key] then return false end
+    list[key], S.listRows[key], listByID = nil, nil, nil
+    Notify()
+    return true
+end
+
+-- copper 0 ou nil = usar o "compre ate" calculado
+function Scan.ListSetMax(key, copper)
+    local e = not NS.IsSecret(key) and key ~= nil and List()[key]
+    if not e then return false end
+    e.max = max(0, floor(Num(copper) or 0))
+    Notify()
+    return true
+end
+
+function Scan.ListClear()
+    Sec().list, S.listRows = {}, {}
+    Notify()
+end
+
+-- Entrega o item pro snipe do proprio Mercador, com o "compre ate". De um clique.
+function Scan.WatchInMercador(row)
+    if type(row) ~= "table" or type(row.itemKey) ~= "table" then return false, "?" end
+    if row.itemKey.itemSuffix ~= 0 then return false, NS.T("o Mercador não separa itens com sufixo (\"do Urso\")") end
+    if not row.maxPay then return false, NS.T("sem valor calculado para este item") end
+    local ns = Table(_G.MercadorNS)
+    local watch = ns and Table(ns.Watch)
+    if not (watch and type(watch.Add) == "function") then return false, NS.T("Mercador não instalado") end
+    local ok, added = pcall(watch.Add, row.id, row.maxPay)
+    if not ok or added == false then return false, NS.T("o Mercador não aceitou o item") end
+    Say("%s vigiado no Mercador até %s", row.name, NS.Money(row.maxPay))
+    return true
+end
+
+-------------------------------------------------------------------------------
+-- Ligacoes
+-------------------------------------------------------------------------------
 NS.On("AUCTION_HOUSE_SHOW", function()
     S.ahOpen = true
-    if S.status == "" or S.phase == "idle" then SetStatus("Clique em Procurar pra ler a AH.") end
+    Hook()
     if not S.ticker then S.ticker = NS.Ticker(0.25, Tick) end
+    if #S.rows == 0 then Say("clique em Procurar tudo para ler a AH") end
     NS.Emit("AH", true)
 end)
 
 NS.On("AUCTION_HOUSE_CLOSED", function()
+    local wasOpen = S.ahOpen
     S.ahOpen = false
-    if S.ticker then S.ticker:Cancel() S.ticker = nil end
-    local buying = S.pending and S.pending.kind == "purchase"
-    S.phase, S.pending, S.quote = "idle", nil, nil
-    if buying then
-        SetStatus("AH fechada no meio da compra. Confira o correio.")
-    else
-        SetStatus("AH fechada.")
+    if S.ticker then
+        S.ticker:Cancel()
+        S.ticker = nil
     end
-    NS.Emit("AH", false)
+    S.quote, S.next = nil, nil
+    Scan.Stop("casa de leilões fechada")
+    if S.buy then ByMoney(S.buy) end
+    Notify()
+    if wasOpen then NS.Emit("AH", false) end
 end)
 
 NS.On("PLAYER_REGEN_DISABLED", function()
-    if S.phase == "browse" then Scan.Stop("Pausado: entrou em combate.") end
+    Scan.Stop("entrou em combate")
+    CancelQuote()
 end)
 
 NS.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", OnBrowse)
 NS.On("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", OnBrowse)
-NS.On("ITEM_SEARCH_RESULTS_UPDATED", function(_, key) OnItemResults(key) end)
-NS.On("ITEM_SEARCH_RESULTS_ADDED", function(_, key) OnItemResults(key) end)
-NS.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function(_, auctionID) OnPurchase(auctionID) end)
+NS.On("AUCTION_HOUSE_BROWSE_FAILURE", OnBrowseFailure)
+NS.On("ITEM_SEARCH_RESULTS_UPDATED", OnItemResults)
+NS.On("ITEM_SEARCH_RESULTS_ADDED", OnItemResults)
+NS.On("AUCTION_HOUSE_PURCHASE_COMPLETED", OnPurchase)
 NS.On("AUCTION_HOUSE_SHOW_ERROR", OnError)
-NS.On("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", OnThrottled)
-
--- Precos mudaram no meio: refaz a conta das linhas ja lidas.
-NS.Listen("PRECOS", function()
-    if #S.rows == 0 then return end
-    for _, row in ipairs(S.rows) do
-        if row.ready then Evaluate(row) end
-    end
-    Notify()
+NS.On("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", OnDropped)
+NS.On("AUCTION_HOUSE_THROTTLED_SYSTEM_READY", function()
+    if S.check then AdvanceCheck(S.check) end
+    if S.job and not S.job.phase and not S.job.slicing then Advance(S.job) end
 end)
 
+-- Preco, aprendizado ou regra mudou: refaz a conta de tudo, em fatias.
+local revaluing
+local function Revalue()
+    C.dirty = true
+    local pass = {}
+    revaluing = pass
+    local todo = {}
+    for _, row in ipairs(S.rows) do todo[#todo + 1] = row end
+    for _, row in pairs(S.listRows) do todo[#todo + 1] = row end
+    local at = 0
+    local function Step()
+        if revaluing ~= pass then return end
+        local last = min(at + REVALUE_SLICE, #todo)
+        for i = at + 1, last do
+            if todo[i].item then Valuate(todo[i]) end
+        end
+        at = last
+        if at < #todo then NS.After(SLICE_WAIT, Step) else Notify() end
+    end
+    Step()
+end
+
+local function RevalueSoon() NS.Debounce("scan.refaz", 0.3, Revalue) end
+NS.Listen("PRECOS", RevalueSoon)
+NS.Listen("APRENDIZADO", RevalueSoon)
+NS.Listen("OPCAO", function(_, section)
+    if section == "ah" or section == "de" or section == "prices" or section == "learn" then RevalueSoon() end
+end)
+
+NS.Listen("BOLSAS", ReviewPurchases)
+
 NS.Locale.Add({
-    ["Abra a casa de leilões."] = "Open the auction house.",
-    ["Este cliente não tem a busca de categoria da AH."] = "This client has no auction house category search.",
-    ["Este cliente não tem a busca de item da AH."] = "This client has no auction house item search.",
-    ["Esperando a AH confirmar a compra..."] = "Waiting for the auction house to confirm the purchase...",
-    ["O Mercador está comprando: espere ele terminar."] = "Mercador is buying: wait for it to finish.",
-    ["Em combate: procure depois da luta."] = "In combat: search after the fight.",
-    ["Marque pelo menos uma qualidade e um tipo de item."] = "Tick at least one quality and one item type.",
-    ["A AH está ocupada. Clique de novo em 1 segundo."] = "The auction house is busy. Click again in 1 second.",
-    ["Sem preço de material: atualize o Mercador ou pesquise os materiais na AH."] = "No material prices: update Mercador or search the materials on the auction house.",
-    ["A AH não aceitou a busca. Tente de novo."] = "The auction house refused the search. Try again.",
-    ["Lendo a AH..."] = "Reading the auction house...",
-    ["Lendo a AH: %d itens vistos..."] = "Reading the auction house: %d items seen...",
-    ["Pronto: %d itens vistos, %d dão lucro. Clique numa linha pra conferir."] = "Done: %d items seen, %d are profitable. Click a row to check it.",
-    ["Pronto: %d itens vistos, nenhum dá lucro com as regras de agora."] = "Done: %d items seen, none is profitable with the current rules.",
-    ["Parado: %d itens vistos."] = "Stopped: %d items seen.",
-    ["Nada à venda com esses filtros agora."] = "Nothing for sale with these filters right now.",
-    ["Parei em %d páginas: %d itens vistos. Aumente o limite nos ajustes pra ler mais."] = "Stopped at %d pages: %d items seen. Raise the limit in the settings to read more.",
-    ["O leilão sumiu: alguém comprou ou cancelou."] = "The auction is gone: someone bought or cancelled it.",
-    ["Vários leilões juntos nesse preço: compre pela aba Comprar da AH."] = "Several auctions grouped at this price: buy from the auction house Buy tab.",
-    ["O jogo não deu o número do leilão."] = "The game did not give the auction number.",
-    ["O preço agora é %s: o lucro cai pra %s, abaixo do seu mínimo."] = "The price is now %s: profit drops to %s, below your minimum.",
-    ["O preço agora é %s: o retorno cai pra %d%%, abaixo do seu mínimo."] = "The price is now %s: return drops to %d%%, below your minimum.",
-    ["Acima do seu teto por item (%s)."] = "Above your per-item cap (%s).",
-    ["Ouro insuficiente."] = "Not enough gold.",
-    ["Este item não tem conta de desencantar."] = "This item has no disenchant estimate.",
-    ["Procura pausada pra conferir o item."] = "Search paused to check the item.",
-    ["Conferindo ao vivo: %s"] = "Checking live: %s",
-    ["Nada listado agora nesse item."] = "Nothing listed for this item right now.",
-    ["Confirma: %s por %s (lucro estimado %s). Clique em Comprar."] = "Confirm: %s for %s (estimated profit %s). Click Buy.",
-    ["A cotação venceu. Clique na linha pra conferir de novo."] = "The quote expired. Click the row to check again.",
-    ["O leilão mudou. Clique na linha pra conferir de novo."] = "The auction changed. Click the row to check again.",
-    ["Este cliente não deixa comprar por aqui: compre pela aba Comprar da AH."] = "This client cannot buy from here: buy from the auction house Buy tab.",
-    ["A AH recusou a compra. Confira na AH normal."] = "The auction house refused the purchase. Check the normal auction house.",
-    ["Comprado: %s por %s. Ele chega no correio."] = "Bought: %s for %s. It arrives in the mail.",
-    ["A AH segurou a busca. Clique na linha de novo."] = "The auction house held the search. Click the row again.",
-    ["A AH deu erro na compra. Confira o correio e a AH normal antes de tentar de novo."] = "The auction house reported an error on the purchase. Check your mail and the normal auction house before trying again.",
-    ["A AH parou de responder: %d itens vistos."] = "The auction house stopped answering: %d items seen.",
-    ["A AH não respondeu. Tente de novo."] = "The auction house did not answer. Try again.",
-    ["A AH não respondeu. Clique na linha de novo."] = "The auction house did not answer. Click the row again.",
-    ["Compra sem confirmação. Confira o correio antes de tentar de novo."] = "Purchase not confirmed. Check your mail before trying again.",
-    ["Clique em Procurar pra ler a AH."] = "Click Search to read the auction house.",
-    ["AH fechada no meio da compra. Confira o correio."] = "Auction house closed during the purchase. Check your mail.",
-    ["AH fechada."] = "Auction house closed.",
-    ["Pausado: entrou em combate."] = "Paused: you entered combat.",
+    ["abra a casa de leilões"] = "open the auction house",
+    ["em combate: espere a luta acabar"] = "in combat: wait until the fight is over",
+    ["este cliente não tem a busca da casa de leilões"] = "this client has no auction house search",
+    ["o Mercador está varrendo: pause o snipe primeiro"] = "Mercador is scanning: pause the snipe first",
+    ["o Auctionator está lendo a AH inteira: espere ele terminar"] = "Auctionator is running a full scan: wait for it to finish",
+    ["a AH está ocupada: clique de novo em 1 segundo"] = "the auction house is busy: click again in 1 second",
+    ["esperando a AH confirmar a compra"] = "waiting for the auction house to confirm the purchase",
+    ["sem preço de material: clique em Ler preços primeiro"] = "no material prices: click Read prices first",
+    ["outra busca na AH: clique na linha para conferir de novo"] = "another auction house search: click the row to check again",
+    ["carregando %d itens"] = "loading %d items",
+    ["carregando"] = "loading",
+    ["preço de %d de %d materiais lido"] = "read the price of %d of %d materials",
+    ["a AH não respondeu"] = "the auction house did not answer",
+    ["%d itens vistos, %d valem a pena, em %d s"] = "%d items seen, %d worth it, in %d s",
+    ["a AH não aceitou a busca: tente de novo"] = "the auction house refused the search: try again",
+    ["parei na página %d: aumente em Opções"] = "stopped at page %d: raise the limit in Options",
+    ["lendo página %d: %d itens vistos"] = "reading page %d: %d items seen",
+    ["a AH parou de responder: %d itens vistos"] = "the auction house stopped answering: %d items seen",
+    ["marque pelo menos uma qualidade e um tipo de item"] = "tick at least one quality and one item type",
+    ["lendo a AH"] = "reading the auction house",
+    ["nada para conferir: a lista está vazia e o Mercador não trouxe candidatos"] = "nothing to check: the list is empty and Mercador brought no candidates",
+    ["conferindo %d itens na AH"] = "checking %d items on the auction house",
+    ["sua lista está vazia"] = "your list is empty",
+    ["este cliente não tem a busca rápida, li tudo"] = "this client has no quick search, I read everything",
+    ["lendo dados do Mercador: faltam %d itens"] = "reading Mercador data: %d items left",
+    ["já estou lendo a AH"] = "already reading the auction house",
+    ["este cliente não tem a busca por lista: pesquise os materiais na AH"] = "this client has no list search: search the materials on the auction house",
+    ["nenhum material para pesquisar"] = "no material to search",
+    ["lendo preço de %d materiais"] = "reading the price of %d materials",
+    ["parei: %s"] = "stopped: %s",
+    ["parado: %d itens vistos"] = "stopped: %d items seen",
+    ["outra busca"] = "another search",
+    ["conferindo um item"] = "checking an item",
+    ["casa de leilões fechada"] = "auction house closed",
+    ["entrou em combate"] = "you entered combat",
+    ["falta preço de material"] = "a material price is missing",
+    ["não dá o lucro mínimo"] = "below your minimum profit",
+    ["acima do preço máximo"] = "above the maximum price",
+    ["risco acima do limite"] = "risk above the limit",
+    ["o material vende pouco"] = "the material sells slowly",
+    ["o material demora para vender"] = "the material takes long to sell",
+    ["qualidade ou tipo desligado"] = "quality or type switched off",
+    ["não pode ser desencantado"] = "cannot be disenchanted",
+    ["nenhum à venda agora"] = "none for sale right now",
+    ["confira o próximo"] = "check the next one",
+    ["ainda não procurado"] = "not searched yet",
+    ["comprar por %s (lucro estimado %s)"] = "buy for %s (estimated profit %s)",
+    ["o mais barato agora custa %s: não vale mais (%s)"] = "the cheapest is now %s: no longer worth it (%s)",
+    ["os dados do item ainda estão carregando: clique de novo"] = "the item data is still loading: click again",
+    ["vários leilões juntos nesse preço: compre na AH normal"] = "several auctions grouped at this price: buy on the normal auction house",
+    ["este cliente não tem a busca de item da AH"] = "this client has no auction house item search",
+    ["item vendido por quantidade: compre na AH normal"] = "item sold by quantity: buy on the normal auction house",
+    ["este item não pode ser desencantado"] = "this item cannot be disenchanted",
+    ["conferindo ao vivo: %s"] = "checking live: %s",
+    ["%d compra(s) de mais de 30 dias não chegou às bolsas: tirei da lista."] = "%d purchase(s) older than 30 days never reached the bags: removed from the list.",
+    ["comprado: %s por %s (confirmado pelo ouro). Chega pelo correio."] = "bought: %s for %s (confirmed by your gold). It comes by mail.",
+    ["comprado: %s por %s. Chega pelo correio."] = "bought: %s for %s. It comes by mail.",
+    ["sem confirmação: confira o correio antes de tentar de novo"] = "no confirmation: check your mail before trying again",
+    ["a AH recusou: nada foi comprado"] = "the auction house refused: nothing was bought",
+    ["confira o item primeiro"] = "check the item first",
+    ["a cotação venceu: clique na linha para conferir de novo"] = "the quote expired: click the row to check again",
+    ["este cliente não deixa comprar por aqui: compre na AH normal"] = "this client cannot buy from here: buy on the normal auction house",
+    ["o leilão mudou: clique na linha para conferir de novo"] = "the auction changed: click the row to check again",
+    ["ouro insuficiente"] = "not enough gold",
+    ["passa do orçamento da sessão (%s)"] = "over the session budget (%s)",
+    ["não vale mais com os preços de agora (%s)"] = "no longer worth it at current prices (%s)",
+    ["a AH recusou a compra: confira na AH normal"] = "the auction house refused the purchase: check the normal auction house",
+    ["nada à venda com esses filtros agora"] = "nothing for sale with these filters right now",
+    ["a AH não respondeu, clique de novo"] = "the auction house did not answer, click again",
+    ["a AH segurou a busca: clique de novo"] = "the auction house held the search: click again",
+    ["a AH está ocupada demais: tente mais tarde"] = "the auction house is too busy: try later",
+    ["a AH deu erro na busca: clique de novo"] = "the auction house reported a search error: click again",
+    ["isso não é um item"] = "that is not an item",
+    ["só armas e armaduras"] = "weapons and armor only",
+    ["a lista está cheia (%d itens)"] = "the list is full (%d items)",
+    ["o Mercador não separa itens com sufixo (\"do Urso\")"] = "Mercador cannot separate items with a suffix (\"of the Bear\")",
+    ["sem valor calculado para este item"] = "no value calculated for this item",
+    ["Mercador não instalado"] = "Mercador not installed",
+    ["Mercador sem dados"] = "Mercador has no data",
+    ["Mercador: erro ao ler"] = "Mercador: read error",
+    ["o Mercador não aceitou o item"] = "Mercador did not accept the item",
+    ["%s vigiado no Mercador até %s"] = "%s watched in Mercador up to %s",
+    ["clique em Procurar tudo para ler a AH"] = "click Search all to read the auction house",
 })

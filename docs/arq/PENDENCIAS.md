@@ -47,3 +47,10 @@ Facts about the REAL modules that differ from, or add to, the specs. Screen buil
 - Disenchant button: order PreClick, action, PostClick; `target-bag` / `target-slot` with spell 13262; `useOnKeyDown`; order of SENT, SUCCEEDED, LOOT_READY and the item leaving the bag; `SPELL_FAILED_*` texts equal to `UI_ERROR_MESSAGE`; `IsUsableItem` on gear; inventory slot 18. First test with a worthless green.
 - `CraftEnchant(id, 1, nil, ItemLocation)` with Enchanting closed; `TradeRecipientItem7ItemButton` / `ClickTargetTradeButton(7)`; whether add-on code may answer the replace-enchant popup; 6th return of `GetTradeTargetItemInfo`; `type=item` with `item:ID` on essences.
 - `GetUnitName(unit, true)` format; `ChatFrameUtil.SendTell`; non-English recipe name formats.
+
+### AH engine (real `AH/Scan.lua`, `AH/Shop.lua`)
+- Extra API: `Scan.ReadMats(ids)`, `Scan.Totals()`, `Scan.ReasonText(reason)`; `Scan.Candidates(refresh) -> rows, pending, reason`; `Scan.State()` also has `kind, pages, loading, next, open` (`next` = the row for "Conferir o próximo"); `Scan.Forget` takes a purchase (`row.purchase`) or its position in `Scan.Pending()`.
+- `Shop.Cost(materials) -> { missing, all, unpriced, text }`; `Shop.SaveList(name, materials, ownerKey)`; `Shop.ForFavs("cada") -> { { id, name, materials } }`.
+- UI.AHTab: the engine does not enforce the 0.5 s between the quote appearing and Buy: the screen ignores a Buy click earlier than 0.5 s after `quote.at`. Read the expiry as `quote["until"]` (Lua keyword). Extra `row.reason` values: `conferir`, `nao_visto`, `sem_leilao`. `hidden` may hold more keys than the three of the spec: show the ones the screen knows and sum the rest as "outros".
+- A list item's `max` only lowers "compre até". Unconfirmed purchases count against the session budget.
+- To verify in game: link suffix equals the AH key's `itemSuffix`; `SearchForItemKeys` with level and suffix 0; `PlaceBid` without extra confirmation; gold dropping before `AUCTION_HOUSE_SHOW_ERROR`; taint from `SearchBar:StartSearch`; Auctionator's full-scan flag (not found in the installed version).
