@@ -539,10 +539,10 @@ T.noErrors("comprar")
 -- Qual peca foi comprada aqui
 -------------------------------------------------------------------------------
 opt.bought = {}
-local function purchase(t) t.t = t.t or NS.Now() t.char = t.char or "Azr Teste-Forever" table.insert(opt.bought, t) return t end
+local function purchase(t) t.t = t.t or NS.Now() t.char = t.char or "Player-1-0001" table.insert(opt.bought, t) return t end
 local function entry(slot) return NS.Bags.Slot(0, slot) end
-opt.bought = { { t = 1, id = BOW, cost = 10, had = { "G-velho" }, link = bowLink, ilvl = 27, char = "Azr Teste-Forever" },
-    { t = 2, id = BOW, cost = 20, had = { "G-velho" }, link = bowLink, ilvl = 27, char = "Azr Teste-Forever" } }
+opt.bought = { { t = 1, id = BOW, cost = 10, had = { "G-velho" }, link = bowLink, ilvl = 27, char = "Player-1-0001" },
+    { t = 2, id = BOW, cost = 20, had = { "G-velho" }, link = bowLink, ilvl = 27, char = "Player-1-0001" } }
 opt.bought[1].t, opt.bought[2].t = NS.Now() - 20, NS.Now() - 10
 eq(Scan.Bought(entry(1)), nil, "o arco velho nao vira 'comprado'")
 put(2, BOW, "G-novo1") put(3, BOW, "G-novo2") put(4, BOW, "G-novo3")
@@ -554,15 +554,15 @@ eq(Scan.Consumed({ guid = "G-novo1", id = BOW, bought = 10 }), 10, "desencantou 
 eq(Scan.Consumed({ guid = "G-novo1", id = BOW }), nil, "so uma vez") eq(Scan.Consumed(nil), nil, "nada")
 eq(Scan.Forget(1), true, "vai ficar com a segunda") eq(Scan.Bought(entry(3)), nil, "deixou de ser comprada")
 -- compra nova: a peca guardada e a velha nao podem virar "comprada"
-table.insert(opt.bought, { t = NS.Now(), id = BOW, cost = 30, had = {}, link = bowLink, ilvl = 27, char = "Azr Teste-Forever", guid = "", hadN = 0, seen = {} })
+table.insert(opt.bought, { t = NS.Now(), id = BOW, cost = 30, had = {}, link = bowLink, ilvl = 27, char = "Player-1-0001", guid = "", hadN = 0, seen = {} })
 eq(Scan.Bought(entry(3)), nil, "a guardada continua guardada")
 -- sufixo e nivel do link
-opt.bought = { { t = NS.Now(), id = CHEST, cost = 90, had = {}, link = lowLink, ilvl = 12, char = "Azr Teste-Forever" } }
+opt.bought = { { t = NS.Now(), id = CHEST, cost = 90, had = {}, link = lowLink, ilvl = 12, char = "Player-1-0001" } }
 put(5, CHEST, "G-peito") eq(Scan.Bought(entry(5)), nil, "outro sufixo: nao e a comprada")
 put(6, CHEST, "G-urso", lowLink) eq(Scan.Bought(entry(6)), 90, "o do Urso e")
 -- sem guid: pela contagem
 guidOn = false
-opt.bought = { { t = NS.Now(), id = BOW, cost = 40, had = {}, hadN = 3, link = bowLink, ilvl = 27, char = "Azr Teste-Forever" } }
+opt.bought = { { t = NS.Now(), id = BOW, cost = 40, had = {}, hadN = 3, link = bowLink, ilvl = 27, char = "Player-1-0001" } }
 T.fire("BAG_UPDATE_DELAYED") T.advance(0.2)
 eq(Scan.Bought(entry(1)), nil, "sem guid: velho") eq(Scan.Bought(entry(3)), nil, "sem guid: velho") eq(Scan.Bought(entry(4)), 40, "sem guid: so uma, a ultima")
 eq(Scan.Consumed({ id = BOW, link = bowLink }), nil, "sem guid e sem marca: nao gasta") eq(Scan.Consumed({ id = BOW, link = bowLink, bought = 40 }), 40, "com marca: gasta")
@@ -574,6 +574,7 @@ local function login(player, bought)
     for _, f in ipairs(T.frames) do if rawget(f, "_scripts").OnEvent then rawset(f, "_events", {}) end end
     EncantadorDB = { ah = { bought = bought } }
     T.player = player
+    function UnitGUID(unit) return unit == "player" and ("Player-1-" .. player) or nil end
     local ns = T.load(base, { "Core.lua", "Data/Mats.lua", "Data/DETable.lua", "Sound.lua", "Prices.lua", "Bags.lua", "DE/Learn.lua", "DE/Value.lua", "AH/Scan.lua" })
     return ns
 end
@@ -582,10 +583,10 @@ local day = 24 * 3600
 T.bags = {}
 T.put(0, 1, BOW) T.bags[0][1].guid = "ALT-velho"
 local alt = login("Banco Teste", {
-    { t = now - 5, id = BOW, cost = 50, had = {}, link = bowLink, ilvl = 27, char = "Azr Teste-Forever" },
-    { t = now - 40 * day, id = RING, cost = 60, had = {}, char = "Azr Teste-Forever" },
-    { t = now - 40 * day, usedAt = now - 2 * day, id = RING, cost = 61, used = true, guid = "x", char = "Azr Teste-Forever" },
-    { t = now - 40 * day, usedAt = now - 31 * day, id = RING, cost = 62, used = true, guid = "y", char = "Azr Teste-Forever" },
+    { t = now - 5, id = BOW, cost = 50, had = {}, link = bowLink, ilvl = 27, char = "Player-1-0001" },
+    { t = now - 40 * day, id = RING, cost = 60, had = {}, char = "Player-1-0001" },
+    { t = now - 40 * day, usedAt = now - 2 * day, id = RING, cost = 61, used = true, guid = "x", char = "Player-1-0001" },
+    { t = now - 40 * day, usedAt = now - 31 * day, id = RING, cost = 62, used = true, guid = "y", char = "Player-1-0001" },
 })
 eq(alt.Scan.Bought({ id = BOW, guid = "ALT-velho", link = bowLink, bag = 0, slot = 1 }), nil, "antes de olhar as bolsas: nao marca")
 T.fire("PLAYER_ENTERING_WORLD", true, false) T.advance(0.5)
@@ -798,7 +799,7 @@ bag(2, "M-correio") bags() T.fire("MAIL_CLOSED") T.advance(20) eq(costAt(2), 300
 -- bolsa que so avisa logo depois de fechar o correio
 buyBow(403) T.fire("MAIL_SHOW") T.fire("MAIL_CLOSED") T.advance(2) bag(3, "M-atraso") bags() eq(costAt(3), 3000, "dentro da folga de 10 s")
 -- /reload entre pegar no correio e a leitura: na primeira olhada ainda vale
-local kept5 = { t = GetServerTime() - 5, id = BOW, cost = 3000, had = {}, link = bowLink, ilvl = 27, char = "Azr Teste-Forever" }
+local kept5 = { t = GetServerTime() - 5, id = BOW, cost = 3000, had = {}, link = bowLink, ilvl = 27, char = "Player-1-Azr Teste" }
 fresh() EncantadorDB = nil T.bags = {} bag(1, "R-novo") fifth = login("Azr Teste", { kept5 }) fifth.DB().ah.mailSeen = true
 T.fire("PLAYER_ENTERING_WORLD", false, true) T.advance(1) eq(costAt(1), 3000, "primeira leitura da sessao") closeAH()
 T.noErrors("copias")
@@ -811,7 +812,7 @@ if hasQueue then
     T.bags = {}
     T.put(0, 1, BOW) T.bags[0][1].guid = "Q-velho"
     T.put(0, 2, BOW) T.bags[0][2].guid = "Q-novo"
-    EncantadorDB = { ah = { bought = { { t = GetServerTime() - 5, id = BOW, cost = 3000, had = { "Q-velho" }, link = bowLink, ilvl = 27, char = "Azr Teste-Forever" } } } }
+    EncantadorDB = { ah = { bought = { { t = GetServerTime() - 5, id = BOW, cost = 3000, had = { "Q-velho" }, link = bowLink, ilvl = 27, char = UnitGUID("player") } } } }
     EncantadorCharDB = nil
     local q4 = T.load(base, { "Core.lua", "Data/Mats.lua", "Data/DETable.lua", "Data/Enchants.lua", "Data/Vocab.lua", "Sound.lua", "Prices.lua", "Bags.lua", "Prof.lua",
         "DE/Value.lua", "DE/Learn.lua", "DE/Guard.lua", "DE/Queue.lua", "AH/Scan.lua", "AH/Shop.lua" })
