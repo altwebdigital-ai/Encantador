@@ -34,6 +34,7 @@ function CreateFrame(kind, name, parent, template)
 end
 
 local NS = T.load(base, { "Core.lua", "UI/Kit.lua" })
+NS.DB().ui.fontScale = 1        -- os numeros deste teste sao da letra em 100%
 local Kit, C = NS.Kit, NS.Kit.C
 T.noErrors("carregar")
 
@@ -680,4 +681,11 @@ do
     T2.noErrors("sem GLOBAL_MOUSE_DOWN")
 end
 
+do  -- tipo de letra: troca na hora, titulo fica, chave errada volta a do jogo
+    local used = {}
+    local fs = NS.Kit.Text(UIParent, 12) local old = fs.SetFont
+    fs.SetFont = function(self, face, px) used[#used + 1] = face return true end
+    NS.Kit.SetFace("limpa") T.advance(0.2) eq(used[#used], "Fonts\\ARIALN.TTF", "letra limpa")
+    NS.Kit.SetFace("xyz") T.advance(0.2) eq(NS.DB().ui.font, "jogo", "chave errada") ok(used[#used] ~= "Fonts\\ARIALN.TTF", "volta a do jogo") fs.SetFont = old
+end
 T.done("kit")

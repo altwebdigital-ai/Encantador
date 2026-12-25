@@ -216,8 +216,8 @@ local function RowMenu(row, item)
     })
 end
 
--- narrow: janela pequena ou letra grande, sem "Vira" e "Origem" (estao no
--- cartao ao lado e na dica), pra o nome do item caber.
+-- narrow: janela pequena ou letra grande, sem "Vira" (esta no cartao ao
+-- lado e na dica), pra o nome do item caber.
 local function QueueList(parent, narrow)
     local columns = {
         { key = "name", label = "Item", flex = true, pad = 26, minWidth = 130 },
@@ -225,12 +225,11 @@ local function QueueList(parent, narrow)
     }
     if not narrow then
         columns[3] = { key = "yields", label = "Vira (est.)", flex = true, minWidth = 110, color = "dim",
-            tip = "O que costuma sair ao desencantar, com a chance e a quantidade." }
+            tip = "O material que mais sai, com a chance e a quantidade. Os outros aparecem no cartão ao lado." }
     end
     columns[#columns + 1] = { key = "value", label = "Vale (est.)", width = 78, align = "RIGHT",
         tip = "Média dos materiais pelos preços de agora, já sem a taxa da AH." }
-    columns[#columns + 1] = { key = "use", label = "Melhor uso", width = 92 }
-    if not narrow then columns[#columns + 1] = { key = "from", label = "Origem", width = 98, color = "dim" } end
+    columns[#columns + 1] = { key = "use", label = "Melhor uso", width = 104 }
     return Kit.List(parent, {
         rowHeight = 26,
         columns = columns,
@@ -243,11 +242,10 @@ local function QueueList(parent, narrow)
             row.cells.name:SetText(Page.NameOf(item.info, item.entry.link))
             row.cells.ilvl:SetText(tostring(item.info.ilvl))
             row.cells.value:SetText(ValueText(item.expected))
-            row.cells.use:SetText(UseText(item.verdict))
+            -- a comprada ja foi escolhida para desencantar: mostra quanto custou
+            row.cells.use:SetText(item.bought and Kit.Hex("blue") .. NS.T("comprado %s", NS.Money(item.bought)) .. "|r" or UseText(item.verdict))
             if narrow then return end
-            row.cells.yields:SetText(NS.UI.Tooltip.YieldText(item.expected))
-            if item.bought then row.cells.from:SetColor("blue") end
-            row.cells.from:SetText(item.bought and NS.T("comprado %s", NS.Money(item.bought)) or NS.T("bolsas"))
+            row.cells.yields:SetText(NS.UI.Tooltip.YieldText(item.expected, 1))
         end,
         isSelected = function(item)
             local now = NS.Queue.Current()
@@ -278,7 +276,7 @@ local function OutAction(item)
     elseif item.reason == "lista_nunca" then
         return "Tirar do Nunca", "Tira este item da sua lista Nunca.", function() NS.Guard.Never(item.entry.id, false) end
     elseif item.reason == "peca_guardada" then
-        return "Não guardar mais", "Esta peça volta a poder entrar na fila.", function() NS.Guard.Keep(item.entry.guid, false) end
+        return "Não guardar", "Esta peça volta a poder entrar na fila.", function() NS.Guard.Keep(item.entry.guid, false) end
     end
 end
 
@@ -286,10 +284,10 @@ local function OutList(parent)
     return Kit.List(parent, {
         rowHeight = 26,
         columns = {
-            { key = "name", width = 185, pad = 26 },
+            { key = "name", flex = true, minWidth = 130, pad = 26 },
             { key = "ilvl", width = 32, align = "RIGHT" },
             { key = "why", flex = true, minWidth = 130, color = "dim" },
-            { key = "act", width = 170 },
+            { key = "act", width = 112 },
         },
         makeRow = function(row)
             row.icon = Kit.ItemIcon(row, 20)
@@ -312,7 +310,7 @@ local function OutList(parent)
             row.act:SetShown(label ~= nil)
             if label then
                 local room = F.out:ColumnWidth("act")
-                if item.reason ~= "lista_nunca" and room < 148 * FontScale() then label = "Liberar" end
+                if FREE[item.reason] then label = "Liberar" end
                 row.act:SetWidth(room)
                 row.act:SetLabel(label)
             end
@@ -324,7 +322,7 @@ end
 
 -- a lista certa pra largura de agora
 local function PickList()
-    local key = (F.main:GetWidth() or 0) < 540 * max(1, FontScale()) and "narrow" or "wide"
+    local key = (F.main:GetWidth() or 0) < 600 * max(1, FontScale()) and "narrow" or "wide"
     if not F[key] then
         F[key] = QueueList(F.main, key == "narrow")
         F[key]:ClearAllPoints()
@@ -1010,6 +1008,7 @@ local MINE = { guard = true, fila = true, de = true, learn = true, prices = true
 NS.Listen("OPCAO", function(_, section) if root and MINE[section] then NS.Kit.Queue(Page) end end)
 
 NS.Locale.Add({
+    ["Não guardar"] = "Stop keeping", ["O material que mais sai, com a chance e a quantidade. Os outros aparecem no cartão ao lado."] = "The most likely material, with chance and amount. The others are on the card beside it.",
     ["hoje %s"] = "today %s",
     ["Verdes"] = "Greens", ["Azuis"] = "Blues", ["Épicos"] = "Epics",
     ["Mostrar itens verdes (incomuns) na fila."] = "Show green (uncommon) items in the queue.",

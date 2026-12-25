@@ -464,6 +464,31 @@ local function Lookup(query)
     return "cmdOther", { enchant = ids[1], list = list }
 end
 
+-- Os mais pedidos no chat, na ordem em que aparecem na tela. Lista de costume
+-- (WoW Classic), nao medida: so entram os que o jogador aprendeu.
+local WANTED = { "crusader", "fiery", "15 agi", "spell power", "55 healing", "25 agi", "lifestealing", "15 str", "unholy", "icy chill",
+    "superior impact", "superior striking", "4 stats", "100 health", "100 mana", "3 stats", "9 str bracers", "9 stam bracers",
+    "7 int bracers", "24 healing", "mp5", "7 agi gloves", "7 str gloves", "minor haste", "riding", "7 agi boots", "7 stam boots", "minor speed",
+    "5 res", "70 armor", "3 agi cloak", "7 stam shield", "demonslaying" }
+
+-- -> { { cmd = "!crusader", id = 20034 }, ... } sem os que o jogador ja cadastrou
+function Answers.Popular()
+    local out, seen = {}, {}
+    for _, r in ipairs(Rows()) do
+        seen[r.cmd] = true
+        if r.id then seen[r.id] = true end
+    end
+    for _, word in ipairs(WANTED) do
+        local ids = List((Ask("Match", "Resolve", word)))
+        local id = #ids == 1 and ids[1] or nil
+        if id and not seen["!" .. word] and not seen[id] and (Ask("Prof", "Available", id)) == true then
+            seen[id] = true
+            out[#out + 1] = { cmd = "!" .. word, id = id }
+        end
+    end
+    return out
+end
+
 -- true = a linha era um comando e acaba aqui (mesmo sem resposta).
 function Answers.Command(author, text, medium)
     author, text, medium = Str(author), Str(text), Medium(medium)

@@ -30,12 +30,13 @@ do comportamento deles; nenhum código ou texto copiado).
 - Comandos por sussurro: `!fiery`, `!crusader`, `!15 agi`... respondem os
   materiais com link, um por linha, e o seu preço no fim. Vale para tudo que
   você aprendeu; dá para criar palavras suas e mudar o preço quando quiser
-  (Mensagens > Comandos !). Desligado até você ligar.
+  (Mensagens > Comandos !). Os mais procurados que você sabe já vêm na lista. Desligado até você ligar.
 - Pagamentos, gorjetas, gold por hora, melhores clientes e histórico.
 
 ### Geral
 - Preços: manual > sua leitura da AH > Mercador > Auctionator > leitura antiga.
-- Interface em português ou inglês, tema livro ou noite, letra de 70% a 160%.
+- Interface em português ou inglês, tema livro ou noite, letra de 70% a 160%
+  (110% de fábrica) e dois tipos de letra.
 - Traz os seus dados dos três add-ons antigos (receitas, preços, listas,
   pagamentos), uma vez e só quando você pede.
 - `/enc` abre a janela; `/enc erros` mostra os erros capturados.

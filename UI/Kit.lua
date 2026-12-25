@@ -24,7 +24,7 @@ local ART = "Interface\\AddOns\\Encantador\\Art\\"
 local BACKDROP = BackdropTemplateMixin and "BackdropTemplate" or nil
 Kit.FONT, Kit.TITLE_FONT, Kit.FLAT, Kit.ART = FONT, TITLE_FONT, FLAT, ART
 
-NS.Defaults("ui", { theme = "livro", scale = 1, fontScale = 1, clickSound = true, pos = {} })
+NS.Defaults("ui", { theme = "livro", scale = 1, fontScale = 1.1, font = "jogo", clickSound = true, pos = {} })
 
 local function UI() return NS.DB().ui end
 local function Clamp(v, lo, hi) return max(lo, min(hi, v)) end
@@ -107,6 +107,10 @@ local containers = {}
 local function FontScale()
     return Clamp(tonumber(UI().fontScale) or 1, 0.7, 1.6)
 end
+
+-- Letra dos textos e numeros (os titulos ficam com a deles). As duas vem com o jogo.
+local FACES = { jogo = FONT, limpa = "Fonts\\ARIALN.TTF" }
+local function Face() return FACES[UI().font] or FONT end
 Kit.FontScale = FontScale
 
 -------------------------------------------------------------------------------
@@ -320,9 +324,10 @@ Kit.Readable = Readable
 
 local function Font(fs, px)
     local d = fonts[fs]
-    if d.px == px then return end
-    d.px = px
-    if fs:SetFont(d.font, px, "") == false or not fs:GetFont() then fs:SetFont(FONT, px, "") end
+    local face = d.font or Face()
+    if d.px == px and d.face == face then return end
+    d.px, d.face = px, face
+    if fs:SetFont(face, px, "") == false or not fs:GetFont() then fs:SetFont(FONT, px, "") end
 end
 
 -- Largura do texto inteiro, sem corte.
@@ -473,7 +478,7 @@ end
 
 function Kit.Text(parent, size, color, justify, font)
     local fs = parent:CreateFontString(nil, "OVERLAY")
-    local d = { size = size or 12, color = color or "text", font = font or FONT }
+    local d = { size = size or 12, color = color or "text", font = font }
     fonts[fs] = d
     Font(fs, max(7, floor(d.size * FontScale() + 0.5)))
     fs:SetJustifyH(justify or "LEFT")
@@ -615,7 +620,7 @@ local function ApplyUI()
     for _, list in ipairs({ windows, panels }) do
         for _, f in ipairs(list) do if f.FollowPageAlpha then f:FollowPageAlpha() end end
     end
-    local f = FontScale()
+    local f = FontScale() .. Face()
     if f ~= appliedFont then
         appliedFont = f
         for fs in pairs(fonts) do NS.Safe(Adjust, fs) end
@@ -631,6 +636,12 @@ end
 function Kit.SetFontScale(v)
     UI().fontScale = Clamp(floor((tonumber(v) or 1) * 100 + 0.5) / 100, 0.7, 1.6)
     NS.Emit("OPCAO", "ui", "fontScale")
+end
+
+function Kit.SetFace(key)
+    UI().font = FACES[key] and key or "jogo"
+    NS.Emit("OPCAO", "ui", "font")
+    NS.Emit("OPCAO", "ui", "fontScale")         -- tudo e medido de novo com a letra nova
 end
 
 -- Tema do jogador e temas extras ------------------------------------------
@@ -1354,7 +1365,7 @@ function Kit.EditBox(parent, w, h, opts)
     if opts.numeric and not opts.decimal then e:SetNumeric(true) end
     local function EditFont()
         local px = max(8, floor(12 * FontScale() + 0.5))
-        e:SetFont(FONT, px, "")
+        if e:SetFont(Face(), px, "") == false then e:SetFont(FONT, px, "") end
         e:SetTextColor(FIXED.inputText[1], FIXED.inputText[2], FIXED.inputText[3])
     end
     EditFont()

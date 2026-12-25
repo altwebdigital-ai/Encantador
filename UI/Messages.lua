@@ -377,13 +377,14 @@ local cmds = { key = "comandos", label = "Comandos !", tip = "O que o addon resp
 
 local function EditCommand(pane, i, row)
     pane.at = i
+    pane.auto = row and row.auto and row.id or nil          -- ja responde sozinho: aqui so muda o preco
     pane.cmd:SetValue(row and row.cmd)
     local id = row and row.id
     pane.of:Pick(id)
     pane.reply:SetValue(row and not id and row.reply or nil)
     local own = id and List(P.Opt("answers.prices"))[id]
     pane.cost:SetValue(own and own.charge ~= false and Str(own.text) or nil)
-    pane.save:SetLabel(i and "Gravar" or "Adicionar")
+    pane.save:SetLabel(pane.auto and "Gravar preço" or i and "Gravar" or "Adicionar")
 end
 
 local function Import(pane, replace)
@@ -410,6 +411,11 @@ function cmds.build(pane)
         P.CheckCell(bar, "Também em grupo e guilda", "answers.cmdsGroup"),
         P.CheckCell(bar, "Também os que eu mandar", "answers.cmdsOwn", "Você sussurra !book para alguém e a resposta vai para a pessoa") }
 
+    local cost = top:Flow(6)
+    P.Label(cost, "Meu preço padrão", "text")
+    pane.std = cost:Add(Kit.EditBox(cost, 130, 24, { placeholder = "Ex.: 1g", maxLetters = 60, onCommit = function(v) P.SetOpt("answers.stdPrice", P.Trim(v)) Refresh() end }))
+    P.Label(cost, "vale para tudo que não tem preço próprio")
+
     local foot = P.Dock(pane, "BOTTOM", 7)
     pane.foot = foot
     local edit = foot:Flow(6)
@@ -421,6 +427,10 @@ function cmds.build(pane)
         local cmd, id, cost = P.Trim(pane.cmd:GetText()), pane.of.id, P.Trim(pane.cost:GetText())
         if cmd ~= "" and cmd:sub(1, 1) ~= "!" then cmd = "!" .. cmd end
         if not id and P.Trim(pane.of:GetText()) ~= "" then return P.Tell(false, "escolha um encantamento da lista que aparece ao digitar") end
+        if pane.auto and id == pane.auto and cmd == pane.autoCmd then
+            if P.Tell(Do("Answers", "SetPrice", id, cost, true), nil, "Preço gravado") then EditCommand(pane) end
+            return
+        end
         local good, why = Do("Answers", "SetCommand", pane.at, cmd, id and "enchant:" .. id or pane.reply:GetText())
         if good and id then
             local own = List(P.Opt("answers.prices"))[id]
@@ -462,11 +472,11 @@ function cmds.build(pane)
             { key = "x", label = "", width = 20 },
         },
         rowHeight = 24, empty = "",
-        isSelected = function(r) return r.i == pane.at end,
+        isSelected = function(r) return (r.i ~= nil and r.i == pane.at) or (r.auto and r.id == pane.auto) or false end,
         makeRow = function(row)
             row.x = Kit.IconButton(row, "trash", 18, "Remover: clique duas vezes, com calma", function(self)
                 local r = row.item
-                if not r then return end
+                if not r or not r.i then return end
                 Kit.Ask(self, NS.T("Remover %s? Clique de novo.", r.cmd), 4, function()
                     Do("Answers", "RemoveCommand", r.i)
                     EditCommand(pane)
@@ -475,11 +485,20 @@ function cmds.build(pane)
             row:Place(row.x, "x")
         end,
         onClick = function(r)
+            if r.title then return end
+            pane.autoCmd = r.cmd
             EditCommand(pane, r.i, r)
             pane.list:Refresh()
         end,
         draw = function(row, r)
             local c = row.cells
+            row.x:SetShown(r.i ~= nil)
+            if r.title then
+                c.cmd:SetText("")
+                c.reply:SetText(Kit.Hex("accent") .. NS.T("Mais procurados que você aprendeu: já respondem sozinhos. Clique para pôr o seu preço.") .. "|r")
+                c.size:SetText("")
+                return
+            end
             local n = Num(Do("Msg", "Length", r.reply)) or #r.reply
             c.cmd:SetText(r.cmd)
             if r.id then
@@ -501,6 +520,10 @@ function cmds.refresh(pane)
     local rows = {}
     for i, r in ipairs(List(Do("Answers", "Commands"))) do rows[i] = { i = i, cmd = Str(r.cmd) or "?", reply = Str(r.reply) or "", id = r.id } end
     if pane.at and not rows[pane.at] then EditCommand(pane) end
+    Fill(pane.std, P.Opt("answers.stdPrice"))
+    local wanted = List(Do("Answers", "Popular"))
+    if #wanted > 0 then rows[#rows + 1] = { title = true, reply = "", cmd = "" } end
+    for _, w in ipairs(wanted) do rows[#rows + 1] = { cmd = w.cmd, id = w.id, reply = "", auto = true } end
     pane.list:SetItems(rows)
     pane.import.box:Fit()
     pane.blank:Set(#rows == 0 and "Nenhum comando. Escreva um embaixo, ou volte com os de fábrica." or nil, "Pôr os de fábrica",
@@ -1169,6 +1192,8 @@ function Page.Card()
 end
 
 NS.Locale.Add({
+    ["Meu preço padrão"] = "My standard price", ["vale para tudo que não tem preço próprio"] = "for everything without its own price",
+    ["Mais procurados que você aprendeu: já respondem sozinhos. Clique para pôr o seu preço."] = "Most wanted you have learned: they already answer. Click one to set your price.",
     ["ou um texto seu"] = "or your own text", ["Preço: 5g"] = "Price: 5g", ["%s: materiais e %s"] = "%s: materials and %s", ["sem preço fixo"] = "no fixed price",
     ["Cada material sai com link numa linha, e o seu preço no fim"] = "Each material goes out as a link on its own line, with your price at the end",
     ["Responder sozinho quando alguém sussurrar os seus comandos?"] = "Answer by itself when someone whispers your commands?",

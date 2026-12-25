@@ -82,6 +82,7 @@ local SETTER = {
     ["ui.theme"] = function(v) NS.Kit.SetTheme(v) end,
     ["ui.scale"] = function(v) NS.Kit.SetScale(v) end,
     ["ui.fontScale"] = function(v) NS.Kit.SetFontScale(v) end,
+    ["ui.font"] = function(v) NS.Kit.SetFace(v) end,
     ["ui.clickSound"] = function(v)
         Set("sound.clique", v)
         Set("ui.clickSound", v)
@@ -174,6 +175,8 @@ do  -- Janela ----------------------------------------------------------------
     S("Aparência", "Look")
     O("choice", "ui.theme", "Tema", "Theme", "Cores de todas as janelas. Em Cores próprias você muda cada uma.", "Colours of every window. In My own colours you change each one.",
         { list = function() return NS.Kit.Themes() end })
+    O("choice", "ui.font", "Tipo de letra", "Typeface", "A do jogo combina com a janela. A limpa é mais fina e reta, boa para números e telas pequenas.", "The game's matches the window. The clean one is thinner and straighter, good for numbers and small screens.",
+        { list = L({ { "jogo", "A do jogo", "The game's" }, { "limpa", "Limpa", "Clean" } }) })
     O("slider", "ui.fontScale", "Tamanho da letra", "Font size", "Vale para todas as janelas. Também: Shift + roda do mouse no título.", "For every window. Also: Shift + mouse wheel on the title.",
         { min = 0.7, max = 1.6, step = 0.05, fmt = Percent, onRelease = true })
     O("colors", nil, "Cores próprias", "My own colours", "Troque cada cor. Letra que não daria para ler é corrigida sozinha.", "Change each colour. Text that would be unreadable is corrected for you.",

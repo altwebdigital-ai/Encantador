@@ -883,9 +883,9 @@ do
     local list = listWith(host, "value")
     eq(#rows(list), n, "uma linha por peca")
     local first = rows(list)[1]
-    eq(cell(first, "name"), "Ravager's Armguards", "o comprado vem primeiro") eq(cell(first, "from"), "comprado 60s", "origem")
-    eq(cell(first, "yields"), "75% Vision Dust 2-5 · 20% Lesser Nether Essence 1-2 · 5% Small Radiant Shard 1", "o que vira")
-    eq(cell(first, "value"), NS.Money(Q.List()[1].expected.net), "quanto vale") eq(cell(first, "use"), "desencantar", "melhor uso") eq(cell(first, "ilvl"), "41", "nivel")
+    eq(cell(first, "name"), "Ravager's Armguards", "o comprado vem primeiro") eq(cell(first, "use"), "comprado 60s", "quanto custou")
+    eq(cell(first, "yields"), "75% Vision Dust 2-5", "o que mais sai")
+    eq(cell(first, "value"), NS.Money(Q.List()[1].expected.net), "quanto vale") eq(cell(rows(list)[2], "use"), "desencantar", "melhor uso") eq(cell(first, "ilvl"), "41", "nivel")
     ok(shows(host, "Próximo") and shows(host, "comprado por 60s") and shows(host, "risco "), "cartao do proximo")
     noLayoutProblem(host, "fila cheia")
 
@@ -931,7 +931,7 @@ do
     for _, f in ipairs(T.frames) do if rawget(f, "rows") and #f.rows > 0 and f.rows[1].cells.why and visible(f) then out = f end end
     eq(cell(rowOf(out, "Eye of the Beast"), "why"), "esta qualidade está desligada", "motivo")
     eq(rowOf(out, "Blackstone Ring").act._shown, false, "conjunto: sem botao, a regra nao se passa por cima")
-    local kept = rowOf(out, now.info.name) eq(plain(kept.act.label._text), "Não guardar mais", "guardada") kept.act:Click() T.advance(1) tick() eq(Guard.IsKept(now.entry.guid), false, "solta")
+    local kept = rowOf(out, now.info.name) eq(plain(kept.act.label._text), "Não guardar", "guardada") kept.act:Click() T.advance(1) tick() eq(Guard.IsKept(now.entry.guid), false, "solta")
     Guard.Never(9806, true) T.advance(1) tick() local never = rowOf(out, "Precision Bow") eq(plain(never.act.label._text), "Tirar do Nunca", "nunca") never.act:Click() eq(Guard.IsNever(9806), false, "tira") T.advance(1) tick()
     local calls, undo = wrap(Q, "Allow")
     rowOf(out, "Eye of the Beast").act:Click() eq(calls[1][1], W.g.epic, "libera so esta peca") undo() T.advance(1) tick()

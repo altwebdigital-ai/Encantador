@@ -700,17 +700,27 @@ pane.fromFav.widget:Click() step() commit(pane.box, "Enchanter here {lista}") eq
 commit(pane.box, ("x"):rep(300)) ok(sees(pane.out, "passou 45"), "diz quanto passou") commit(pane.cool, "5") eq(NS.Char().ads.cooldown, 10, "minimo de 10 s")
 NS.Char().ads.last = { say = NS.Now() - 2 } step(1.2) ok(sees(pane.list, "em "), "contagem regressiva")
 
+local function mine(list) local n = 0 for _, r in ipairs(list:GetItems()) do if r.i then n = n + 1 end end return n end
 -- Comandos
-p, pane = open("Messages", "comandos") eq(#pane.list:GetItems(), 3, "tres de fabrica")
-pane.cmd:SetText("!oi") pane.reply:SetText("hello") spy("Answers", "SetCommand") press(pane, "Adicionar") eq(calls["Answers.SetCommand"][2], "!oi", "comando novo") eq(#pane.list:GetItems(), 4, "na lista") T.answer(false) step() eq(NS.DB().answers.cmds, false, "disse Nao: continua desligado") pane.cmd:SetText("oi,ola") pane.reply:SetText("x") press(pane, "Adicionar") ok(Kit.toasts[#Kit.toasts].message:find("não pode ter vírgula", 1, true), "problema explicado")
+p, pane = open("Messages", "comandos") eq(mine(pane.list), 3, "tres de fabrica")
+pane.cmd:SetText("!oi") pane.reply:SetText("hello") spy("Answers", "SetCommand") press(pane, "Adicionar") eq(calls["Answers.SetCommand"][2], "!oi", "comando novo") eq(mine(pane.list), 4, "na lista") T.answer(false) step() eq(NS.DB().answers.cmds, false, "disse Nao: continua desligado") pane.cmd:SetText("oi,ola") pane.reply:SetText("x") press(pane, "Adicionar") ok(Kit.toasts[#Kit.toasts].message:find("não pode ter vírgula", 1, true), "problema explicado")
 pane.list.rows[4]:Click() step() pane.reply:SetText("hello there") press(pane, "Gravar") eq(NS.Answers.Commands()[4].reply, "hello there", "edita a linha")
+do  -- mais procurados: ja na lista, um clique e o preco
+    local w = NS.Answers.Popular() ok(#w > 0, "tem mais procurados aprendidos")
+    for _, x in ipairs(w) do ok((NS.Prof.Available(x.id)), "so os aprendidos") end
+    local at for i, r in ipairs(pane.list:GetItems()) do if r.auto and not at then at = i end end
+    local before = NS.Copy(NS.DB().answers.prices) pane.list.rows[at]:Click() step() eq(pane.of.id, w[1].id, "abre com o encantamento") eq(pane.save.label and pane.save.label:GetText() or "Gravar preço", "Gravar preço", "botao")
+    local n = #NS.Answers.Commands() pane.cost:SetText("2g") press(pane, "Gravar preço") eq(NS.Answers.Price(w[1].id), "2g", "grava so o preco") eq(#NS.Answers.Commands(), n, "sem criar comando")
+    NS.DB().answers.prices = before step()
+    commit(pane.std, "1g") eq(NS.DB().answers.stdPrice, "1g", "preco padrao nesta tela") commit(pane.std, "") step()
+end
 do  -- palavra do jogador: encantamento + preco, sem texto
-    local id = NS.Prof.All({ learned = true })[1].id
+    local before = NS.Copy(NS.DB().answers.prices) local id = NS.Prof.All({ learned = true })[1].id
     press(pane, "Novo") pane.cmd:SetText("minha") pane.of:Pick(id) pane.cost:SetText("5g") press(pane, "Adicionar") step()
     local all = NS.Answers.Commands() eq(all[#all].cmd, "!minha", "poe o ! sozinho") eq(all[#all].id, id, "liga ao encantamento") eq(NS.Answers.Price(id), "5g", "grava o preco")
     ok(sees(pane.list, "materiais e 5g"), "a linha diz o que manda")
     pane.list.rows[#all]:Click() step() eq(pane.of.id, id, "abre para editar") eq(pane.cost:GetText(), "5g", "com o preco") pane.cost:SetText("8g") press(pane, "Gravar") eq(NS.Answers.Price(id), "8g", "muda o preco")
-    NS.Answers.RemoveCommand(#all) NS.Answers.SetPrice(id, "", true) step()
+    NS.Answers.RemoveCommand(#all) NS.DB().answers.prices = before step()
 end
 spy("Answers", "RemoveCommand") pane.list.rows[4].x:Click() ok(not calls["Answers.RemoveCommand"], "pergunta") T.advance(1) pane.list.rows[4].x:Click() step() called("Answers.RemoveCommand", 4)
 press(pane, "Importar") pane.import.box:SetValue("!a,b\nruim") press(pane, "Juntar aos meus") eq(#NS.Answers.Commands(), 4, "importou") ok(sees(pane, "linha 2"), "diz a linha ruim") press(pane, "Trocar todos") eq(#NS.Answers.Commands(), 4, "trocar pergunta") T.answer(true) step() eq(#NS.Answers.Commands(), 1, "trocou")
