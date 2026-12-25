@@ -101,9 +101,20 @@ do
     NS.Trade.Fake("INVTYPE_WEAPON") T.advance(0.5) T.noErrors("destaque")
     local f = Spot.Frame() ok(f and f:IsShown(), "aparece com o item") eq(played, 1, "toca uma vez")
     NS.Emit("BOLSAS") T.advance(0.5) eq(played, 1, "nao toca de novo ao atualizar")
+    -- um lugar so: com o destaque na tela a barra ao lado da troca nao repete; "Outros" traz e leva
+    local Bar = NS.UI.TradeBar
+    ok(not Bar.IsShown(), "barra da troca nao repete o destaque") ok(f.mine and f.more and f.tell, "rodape com as acoes da troca")
+    f.more:Click() T.advance(0.3) ok(Bar.IsShown(), "Outros traz a barra") f.more:Click() T.advance(0.3) ok(not Bar.IsShown(), "Outros leva de volta")
+    f.mine:Click() eq(NS.DB().trade.useMine, true, "usar meus materiais pelo destaque") f.mine:Click() T.noErrors("rodape do destaque")
+    for _, p in ipairs(NS.Kit.CheckLayout(f)) do error("destaque: " .. p) end
+    -- escolher na lista de Encantos poe o encantamento no destaque (nao encanta sozinho)
+    local function shown(id) for _, fr in ipairs(T.frames) do if rawget(fr, "entry") and fr._shown and rawget(fr, "icon") and fr.entry.id == id then return fr end end end
+    f.more:Click() T.advance(0.3) eq(Spot.Pick(13898), true, "escolher manda para o destaque") T.advance(0.3)
+    eq(#cast, 0, "escolher nao encanta") eq(Spot.Picked(), 13898, "guarda a escolha") ok(not Bar.IsShown(), "a barra sai depois da escolha")
+    ok(shown(13898) and shown(13898).entry.chosen, "o escolhido aparece no meio") eq(Spot.Pick(999999), false, "o que nao serve nao entra")
     local row for _, fr in ipairs(T.frames) do if rawget(fr, "entry") and fr._shown and rawget(fr, "icon") and fr.entry.id == 13898 then row = fr end end
     ok(row, "tem o encantamento") row:Click() eq(cast[1], 13898, "clique encanta")
-    f.close:Click() ok(not f:IsShown(), "X fecha") NS.Emit("TROCA") T.advance(0.2) ok(not f:IsShown(), "fica fechado no mesmo item")
+    f.close:Click() ok(not f:IsShown(), "X fecha") T.advance(0.3) ok(Bar.IsShown(), "fechou o destaque: a barra volta") NS.Emit("TROCA") T.advance(0.2) ok(not f:IsShown(), "fica fechado no mesmo item")
     T.combat = true NS.Trade.Fake("INVTYPE_CHEST") T.advance(0.3) NS.Trade.Fake("INVTYPE_WEAPON") T.advance(0.5) T.combat = false T.noErrors("destaque em combate")
     NS.DB().trade.spot = false NS.Emit("OPCAO", "trade", "spot") ok(not f:IsShown(), "opcao desliga") NS.DB().trade.spot = true
     NS.DB().trade.spotOnlyAsked = true NS.Emit("OPCAO", "trade", "spotOnlyAsked") ok(not f:IsShown(), "so com pedido") NS.DB().trade.spotOnlyAsked = false

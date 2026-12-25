@@ -9,7 +9,7 @@ local ADDON, NS = ...
 NS = NS or _G.EncantadorNS or {}
 _G.EncantadorNS = NS
 NS.ADDON = "Encantador"
-NS.VERSION = "0.1.4"
+NS.VERSION = "0.1.5"
 NS.SCHEMA = 1
 
 local type, pairs, ipairs, tostring, tonumber = type, pairs, ipairs, tostring, tonumber

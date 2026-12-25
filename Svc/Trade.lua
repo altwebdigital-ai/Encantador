@@ -956,6 +956,13 @@ function Trade.Entry(id)
     return Entry(t, r, Sum(t.live.theirs), OrderOf(t))
 end
 
+-- Este encantamento serve na peca que o cliente pos no quadro de baixo?
+function Trade.Fits(id)
+    local t, r = cur or fake, Do("Prof", "Get", id)
+    if not t or type(r) ~= "table" or not r.learned then return false end
+    return FitsSeven(r, t.live.slot7) and true or false
+end
+
 -- O que ainda falta pro pedido inteiro, ja contando o que ele pos na troca.
 function Trade.Missing(key)
     local t = cur or fake

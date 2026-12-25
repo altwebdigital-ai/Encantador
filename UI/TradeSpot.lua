@@ -16,10 +16,12 @@ NS.UI.TradeSpot = Spot
 local type, ipairs, tostring, tonumber = type, ipairs, tostring, tonumber
 local max, min, floor, sin = math.max, math.min, math.floor, math.sin
 
-local WIDTH, ROW = 330, 44
+local WIDTH, ROW = 340, 50
 
 local f, rows = nil, {}
 local shownStamp, closedStamp, rang = nil, nil, nil
+local picked = nil            -- encantamento que o jogador escolheu para esta troca (lista de Encantos)
+local others = false          -- o jogador pediu a barra completa ao lado da troca (vale ate a troca fechar)
 
 local function DB() return NS.DB().trade end
 local function Table(v) return type(v) == "table" and v or {} end
@@ -36,11 +38,11 @@ local function StateText(e)
     if e.state == "desligado" then return NS.T("desligado nos seus limites"), "grey" end
     local names = {}
     for i, m in ipairs(Table(e.missing)) do
-        if i <= 2 then names[#names + 1] = (m.need - m.have) .. "x " .. tostring(Do("Mats", "Name", m.id) or m.id) end
+        if i <= 4 then names[#names + 1] = (m.need - m.have) .. "x " .. tostring(Do("Mats", "Name", m.id) or m.id) end
     end
-    local what = table.concat(names, ", ") .. (#Table(e.missing) > 2 and "..." or "")
-    if e.state == "falta_cliente" then return NS.T("falta do cliente: %s", what), "amber" end
-    return e.tip and tostring(e.tip) or NS.T("falta na sua bolsa: %s", what), "amber"
+    local what = table.concat(names, ", ") .. (#Table(e.missing) > 4 and "..." or "")
+    if e.state == "falta_cliente" then return NS.T("falta do cliente: %s", what), "red" end
+    return e.tip and tostring(e.tip) or NS.T("falta na sua bolsa: %s", what), e.tip and "accent" or "red"
 end
 
 local function Row(i)
@@ -59,10 +61,10 @@ local function Row(i)
     row.glow:Hide()
     row.icon = Kit.EnchantIcon(row, 32)
     row.icon:SetPoint("LEFT", 8, 0)
-    row.name = Kit.Text(row, 13, "text")
+    row.name = Kit.Text(row, 14, "text")
     row.name:SetPoint("TOPLEFT", 50, -6)
-    row.state = Kit.Text(row, 11, "dim")
-    row.state:SetPoint("BOTTOMLEFT", 50, 6)
+    row.state = Kit.Text(row, 12, "dim"):Wrap()      -- a linha do que falta quebra em vez de cortar
+    row.state:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
     row.side = Kit.Text(row, 11, "gold", "RIGHT")
     row.side:SetPoint("TOPRIGHT", -8, -7)
     row:RegisterForClicks("LeftButtonUp")
@@ -87,16 +89,30 @@ local function Build()
     f.neon:SetPoint("BOTTOMRIGHT", 34, -34)
     f.item = Kit.ItemIcon(f.body, 34)
     f.item:SetPoint("TOPLEFT")
-    f.name = Kit.Text(f.body, 13, "gold")
+    f.name = Kit.Text(f.body, 14, "gold")
     f.name:SetPoint("TOPLEFT", 42, -1)
-    f.who = Kit.Text(f.body, 11, "dim")
-    f.who:SetPoint("TOPLEFT", 42, -19)
+    f.who = Kit.Text(f.body, 12, "text")
+    f.who:SetPoint("TOPLEFT", 42, -20)
     f.close = Kit.IconButton(f.body, "close", 18, "Fechar até o item mudar", function()
         closedStamp = shownStamp
         f:Close()
+        Do("UI", "TradeBarRefresh")                  -- fechou o destaque: a barra ao lado volta
     end)
     f.close:SetPoint("TOPRIGHT")
     f.note = Kit.Text(f.body, 11, "amber")
+    -- rodape: o que antes ficava repetido na barra e no painel da troca
+    f.foot = Kit.Flow(f.body, WIDTH - 24, 8)
+    f.tell = f.foot:Add(Kit.Button(f.foot, "Avisar o que falta", nil, 22, function() Do("Trade", "Announce") end,
+        "Manda para ele o que ainda falta do pedido inteiro"))
+    f.more = f.foot:Add(Kit.Button(f.foot, "Outros", nil, 22, function()
+        others = not others
+        Spot.Refresh()
+    end, "Mostra ou esconde a barra ao lado da troca, com todos os encantamentos e a busca", "quiet"))
+    f.mine = f.foot:Add(Kit.Check(f.foot, "usar meus materiais", function() return DB().useMine end, function(v)
+        DB().useMine = v
+        NS.Emit("OPCAO", "trade", "useMine")
+    end))
+    f.mine:SetTip("Encantar com material meu", "O que sair das suas bolsas é anotado como custo.")
     local t = 0
     f:SetScript("OnUpdate", NS.Wrap(function(self, elapsed)
         t = t + (tonumber(elapsed) or 0)
@@ -110,16 +126,28 @@ local function Want()
     if not o.spot then return nil end
     local s = Table(Do("Trade", "State"))
     if not (s.open or s.fake) or type(s.slot7) ~= "table" or s.slot7.state ~= "ok" or not (s.slot7.link or s.slot7.name) then return nil end
+    -- primeiro o que o jogador escolheu: na lista de Encantos da troca ou na pagina Encantar
+    local out, seen, chosen = {}, {}, false
+    for _, id in ipairs({ picked or false, (Do("Apply", "Selection")) or false }) do
+        if id and not seen[id] and Do("Trade", "Fits", id) then
+            local e = Do("Trade", "Entry", id)
+            if type(e) == "table" then
+                e.chosen = true
+                seen[id], chosen = true, true
+                out[#out + 1] = e
+            end
+        end
+    end
     local list, asked = {}, false
     for _, e in ipairs(Table(Do("Trade", "Enchants"))) do
         if e.group == "pedido" then asked = true end
         list[#list + 1] = e
     end
-    if #list == 0 or (o.spotOnlyAsked and not asked) then return nil end
-    -- so os pedidos, se ele pediu; senao, os primeiros que servem
-    local out, cap = {}, max(1, min(6, floor(tonumber(o.spotCount) or 3)))
+    if #out == 0 and (#list == 0 or (o.spotOnlyAsked and not asked)) then return nil end
+    -- depois os pedidos, se ele pediu; sem pedido nem escolha, os primeiros que servem
+    local cap = max(1, min(6, floor(tonumber(o.spotCount) or 3)))
     for _, e in ipairs(list) do
-        if #out < cap and (not asked or e.group == "pedido") then out[#out + 1] = e end
+        if #out < cap and not seen[e.id] and (e.group == "pedido" or not (asked or chosen)) then out[#out + 1] = e end
     end
     return s, out
 end
@@ -127,8 +155,10 @@ end
 function Spot.Refresh()
     local s, list = Want()
     if not s or (closedStamp ~= nil and closedStamp == s.slot7.stamp) then
-        if f and f:IsShown() then f:Close() end
-        if not s then shownStamp, closedStamp = nil, nil end
+        local was = f and f:IsShown()
+        if was then f:Close() end
+        if not s then shownStamp, closedStamp, others, picked = nil, nil, false, nil end
+        if was then Do("UI", "TradeBarRefresh") end      -- a barra volta quando o destaque sai
         return false
     end
     if not f and not NS.Safe(Build) then
@@ -144,7 +174,7 @@ function Spot.Refresh()
     f.name:Fit(max(60, w - 42 - 24))
     f.who:SetText(s.name and NS.T("de %s", tostring(Do("People", "Display", s.name) or s.name)) or "")
     f.who:Fit(max(60, w - 42 - 24))
-    local y = 42
+    local y = 46
     f.note:SetShown(seven.enchanted ~= nil)
     if seven.enchanted then
         f.note:ClearAllPoints()
@@ -162,24 +192,42 @@ function Spot.Refresh()
         row:SetPoint("TOPRIGHT", 0, -y)
         row.icon:SetEnchant(e.id, e.state ~= "pronto")
         row.name:SetText(tostring(Do("Prof", "Label", e.id) or "?"))
-        row.name:SetColor(e.group == "pedido" and "gold" or "text")
+        row.name:SetColor((e.group == "pedido" or e.chosen) and "gold" or "text")
         row.name:Fit(max(60, w - 50 - 46))
         local text, color = StateText(e)
         if armed.kind == "troca" and armed.id == e.id and armed.text then text, color = tostring(armed.text), "red" end
+        local sw = max(60, w - 58)
+        row.state:SetWidth(sw)
         row.state:SetText(text)
         row.state:SetColor(color)
-        row.state:Fit(max(60, w - 58))
-        row.side:SetText(e.want > 0 and e.done .. "/" .. e.want or "")
+        local high = max(ROW, 6 + Kit.TextHeight("Ag", 14, 400) + 3 + Kit.TextHeight(text, 12, sw) + 8)
+        row:SetHeight(high)
+        row.side:SetText(e.want > 0 and e.done .. "/" .. e.want or e.chosen and NS.T("escolhido") or "")
         row.edge:Set(e.state == "pronto" and "green" or "edge", e.state == "pronto" and 1 or 0.5)
         row:Show()
-        y = y + ROW + 4
+        y = y + high + 4
     end
     for i = #list + 1, #rows do rows[i]:Hide() end
+    local lacks = s.key and next(Table(Do("Trade", "Missing", s.key))) ~= nil
+    f.tell:SetShown(lacks and s.name ~= nil)
+    f.more.on = others
+    f.more:Skin()
+    f.mine:Refresh()
+    f.foot:SetWidth(w)
+    f.foot:Layout()
+    f.foot:ClearAllPoints()
+    f.foot:SetPoint("TOPLEFT", 0, -(y + 2))
+    y = y + 2 + (f.foot:GetHeight() or 22) + 4
     f:SetHeight(y + 22)
     local r, g, b = Kit.EnchantColor(Do("Prof", "Get", list[1].id))
     f.neon:SetVertexColor(r, g, b)
     shownStamp = seven.stamp
-    if not f:IsShown() then f:Open() end
+    local opened = not f:IsShown()
+    if opened then f:Open() end
+    if opened or f.others ~= others then                -- a barra ao lado sai (ou volta) junto
+        f.others = others
+        Do("UI", "TradeBarRefresh")
+    end
     if rang ~= seven.stamp then                     -- um toque por item posto, nunca a cada atualizacao
         rang = seven.stamp
         Do("Sound", "Play", "item")
@@ -188,6 +236,21 @@ function Spot.Refresh()
 end
 
 function Spot.Frame() return f end
+-- O jogador escolheu um encantamento na lista: ele vai para o destaque, pronto para o clique.
+-- false = o destaque nao esta em uso agora (quem chamou encanta do jeito antigo).
+function Spot.Pick(id)
+    local s = Table(Do("Trade", "State"))
+    if not DB().spot or not (s.open or s.fake) or type(s.slot7) ~= "table" or s.slot7.state ~= "ok" then return false end
+    if not Do("Trade", "Fits", id) then return false end
+    picked, others, closedStamp = id, false, nil
+    return Spot.Refresh()
+end
+function Spot.Picked() return picked end
+
+-- o destaque esta na tela e cuida da troca sozinho: a barra ao lado nao repete
+function Spot.Covers() return f ~= nil and f:IsShown() and not others end
+function NS.UI.TradeSpotPick(id) return Spot.Pick(id) end
+function NS.UI.TradeBarRefresh() if NS.UI.TradeBar and NS.UI.TradeBar.Refresh then NS.UI.TradeBar.Refresh() end end
 function Spot.Reset() if f then f:ResetPosition() end end
 
 NS.Listen("TROCA", function() Spot.Refresh() end)
@@ -200,5 +263,6 @@ NS.Locale.Add({
     ["encantado nesta troca"] = "enchanted in this trade", ["Clique para encantar"] = "Click to enchant",
     ["desligado nos seus limites"] = "switched off in your limits", ["falta do cliente: %s"] = "customer still owes: %s",
     ["falta na sua bolsa: %s"] = "missing in your bags: %s", ["Fechar até o item mudar"] = "Close until the item changes",
-    ["de %s"] = "from %s",
+    ["de %s"] = "from %s", ["Outros"] = "Others", ["escolhido"] = "chosen",
+    ["Mostra ou esconde a barra ao lado da troca, com todos os encantamentos e a busca"] = "Shows or hides the bar beside the trade, with every enchant and the search",
 })

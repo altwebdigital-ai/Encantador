@@ -166,7 +166,7 @@ local function BuildBar()
     bar = Kit.Panel(UIParent, WIDTH, TALL, { small = true })
     bar:Hide()
     bar._path = "TradeBar"
-    bar:SetFrameStrata("MEDIUM")
+    bar:SetFrameStrata("HIGH")                  -- por cima da lista de missoes: senao o texto dela atravessa
     bar:SetToplevel(true)
     local head = CreateFrame("Button", nil, bar.body)
     head._kitButton = true
@@ -224,7 +224,11 @@ local function BuildBar()
         end,
         onLeave = function() bar.hot = nil end,
         onClick = function(e, button)
-            if button == "RightButton" then Do("Trade", "Toggle", e.id) else Do("Apply", "OnTrade", e.id) end
+            if button == "RightButton" then
+                Do("Trade", "Toggle", e.id)
+            elseif not Do("UI", "TradeSpotPick", e.id) then    -- com o destaque ligado, a escolha vai para o meio da tela
+                Do("Apply", "OnTrade", e.id)
+            end
             Bar.Refresh()
         end,
     })
@@ -283,7 +287,7 @@ local function BuildPanel()
     panel = Kit.Panel(UIParent, 520, 120, { small = true })
     panel:Hide()
     panel._path = "TradePanel"
-    panel:SetFrameStrata("MEDIUM")
+    panel:SetFrameStrata("HIGH")
     local stack = Kit.Stack(panel.body, 6)
     panel.stack = stack
     panel.who = stack:Add(Kit.Link(panel.body, "", function()
@@ -422,6 +426,9 @@ end
 -- Mostrar, esconder, lugar
 -------------------------------------------------------------------------------
 local function Wanted(s)
+    -- com o destaque no meio da tela, a barra e o painel nao repetem a mesma coisa
+    local spot = NS.UI.TradeSpot
+    if spot and spot.Covers and spot.Covers() then return false end
     if s.fake then return true end
     if not s.open or not DB().bar then return false end
     return DB().whenOff == true or Do("Chat", "Working") == true

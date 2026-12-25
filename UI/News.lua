@@ -18,6 +18,10 @@ local News = {}
 NS.UI.News = News
 
 News.LIST = {
+    { v = "0.1.5", date = "25/12/2026", items = {
+        { kind = "melhor", text = "Troca num lugar só: o destaque do meio cuida de tudo e a barra ao lado não repete." },
+        { kind = "novo", text = "O encantamento que você escolher na lista vai direto para o destaque do meio." },
+    } },
     { v = "0.1.4", date = "25/12/2026", items = {
         { kind = "melhor", text = "Botões alinhados e uma lista para escolher o encantamento em Mensagens > Comandos." },
         { kind = "corrigido", text = "O botão Mais opções abre, e os preços digitados têm um x para apagar." },
@@ -622,6 +626,8 @@ NS.On("PLAYER_REGEN_ENABLED", function() if NS.loggedIn and not tried then NS.Af
 NS.Slash("novidades", function() News.Open() end, "mostra o que mudou em cada versão")
 
 NS.Locale.Add({
+    ["O encantamento que você escolher na lista vai direto para o destaque do meio."] = "The enchant you pick in the list goes straight to the spotlight.",
+    ["Troca num lugar só: o destaque do meio cuida de tudo e a barra ao lado não repete."] = "Trade in one place: the spotlight handles everything and the side bar no longer repeats it.",
     ["O botão Mais opções abre, e os preços digitados têm um x para apagar."] = "The More options button opens, and typed prices have an x to clear them.",
     ["Botões alinhados e uma lista para escolher o encantamento em Mensagens > Comandos."] = "Aligned buttons and a list to pick the enchant in Messages > Commands.",
     ["Tour: um passeio curto por tudo que o Encantador faz. O botão Tour, no alto da janela, mostra de novo."] = "Tour: a short walk through everything Encantador does. The Tour button at the top of the window shows it again.",

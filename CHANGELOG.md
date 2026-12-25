@@ -1,5 +1,17 @@
 # Encantador - Changelog
 
+## 0.1.5 (troca sem informação repetida)
+
+- Troca: com o destaque no meio da tela, a barra ao lado e o painel embaixo da
+  janela de troca não aparecem mais (mostravam a mesma coisa). O destaque
+  ganhou um rodapé com "Avisar o que falta", "usar meus materiais" e "Outros",
+  que traz a barra completa quando você precisar de outro encantamento.
+- Troca: o encantamento que você escolher na lista de Encantos (botão
+  "Outros") ou na página Encantar vai direto para o destaque do meio, marcado
+  como "escolhido", pronto para o clique.
+- Troca: letras maiores e mais escuras no destaque; a barra e o painel da troca
+  ficam por cima da lista de missões (o texto dela atravessava o painel).
+
 ## 0.1.4 (primeiros prints do jogo)
 
 - Botões com ícone: ícone e texto centrados pelo que se vê, com mais folga do
