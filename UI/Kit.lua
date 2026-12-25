@@ -101,6 +101,8 @@ end
 
 -- Medida que depende do texto: roda na troca de idioma e do tamanho da letra.
 local function OnRelayout(fn) relayouts[#relayouts + 1] = fn end
+-- Quem arruma outras pecas (Flow, Stack) vem depois delas: ver Settle.
+local containers = {}
 
 local function FontScale()
     return Clamp(tonumber(UI().fontScale) or 1, 0.7, 1.6)
@@ -336,12 +338,20 @@ local function IsCut(fs)
     return fs:IsTruncated() == true or Natural(fs) > (fs:GetWidth() or 0) + 1
 end
 
+-- Tamanho escolhido, sem o encolhimento do Shrink. d.cap = teto (letra que
+-- precisa caber na altura do botao).
+local function FullSize(fs)
+    local d = fonts[fs]
+    local px = max(7, min(floor(d.size * FontScale() + 0.5), d.cap or 99))
+    Font(fs, px)
+    return px
+end
+
 -- Reajusta uma letra depois de mudar texto, largura ou tamanho.
 local function Adjust(fs)
     local d = fonts[fs]
     if not d then return end
-    local base = max(7, floor(d.size * FontScale() + 0.5))
-    Font(fs, base)
+    local base = FullSize(fs)
     if d.fitMax then
         fs:SetWidth(max(1, min(ceil(Natural(fs)) + 1, d.fitMax)))
     elseif d.shrink then
@@ -376,29 +386,41 @@ local function AddLines(lines, first)
     return first
 end
 
+-- Textos cortados do quadro, inteiros; nil se nenhum esta cortado.
+local function CutTexts(cuts, out)
+    for _, fs in ipairs(cuts or {}) do
+        local d = fonts[fs]
+        if d and d.raw and d.raw ~= "" and fs:IsVisible() and IsCut(fs) then
+            out = out or {}
+            out[#out + 1] = d.raw
+        end
+    end
+    return out
+end
+
 local function ShowTip(owner)
-    local tip, cuts = owner._tip, owner._cuts
-    local first = true
-    GameTooltip:SetOwner(owner, "ANCHOR_TOP")
-    if cuts then
-        for _, fs in ipairs(cuts) do
-            local d = fonts[fs]
-            if d and d.raw and d.raw ~= "" and fs:IsVisible() and IsCut(fs) then
-                first = AddLines(NS.T(d.raw), first)
-            end
-        end
-    end
+    local tip, cuts = owner._tip, CutTexts(owner._cuts)
+    local title, lines
     if tip then
-        local title = tip[1]
+        title, lines = tip[1], tip[2]
         if type(title) == "function" then title = title() end
-        if title and title ~= "" then
-            if first then GameTooltip:SetText(NS.T(tostring(title)), 1, 0.82, 0, 1, true)
-            else GameTooltip:AddLine(NS.T(tostring(title)), 1, 0.82, 0, true) end
-            first = false
-        end
-        first = AddLines(tip[2], first)
+        if type(lines) == "function" then lines = lines() end
+        if title == "" then title = nil end
+        if lines == "" or (type(lines) == "table" and #lines == 0) then lines = nil end
     end
-    if first then GameTooltip:Hide() else GameTooltip:Show() end
+    -- sem nada a dizer, ou so um texto cortado com a dica da tela ja aberta:
+    -- nao mexer nela
+    if not (cuts or title or lines) then return end
+    if not (title or lines) and GameTooltip:IsShown() and GameTooltip:GetOwner() == owner then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+    local first = AddLines(cuts, true)
+    if title then
+        if first then GameTooltip:SetText(NS.T(tostring(title)), 1, 0.82, 0, 1, true)
+        else GameTooltip:AddLine(NS.T(tostring(title)), 1, 0.82, 0, true) end
+        first = false
+    end
+    AddLines(lines, first)
+    GameTooltip:Show()
 end
 
 local function HookHover(owner)
@@ -428,6 +450,11 @@ local function WatchCut(fs)
     d.watched = true
     local owner = fs:GetParent()
     if not owner then return end
+    if owner._listRow then                      -- a lista decide: a dica da linha vem primeiro
+        owner._cuts = owner._cuts or {}
+        table.insert(owner._cuts, fs)
+        return
+    end
     if owner._kitButton or CLICKABLE[owner:GetObjectType() or ""] then
         owner._cuts = owner._cuts or {}
         table.insert(owner._cuts, fs)
@@ -513,16 +540,28 @@ local function Retext()
     end
 end
 
+-- Arruma filas e pilhas com as pecas ja no tamanho final. O de dentro costuma
+-- nascer depois do de fora: de tras pra frente, e duas vezes pra quem nasceu
+-- na outra ordem.
+local function Settle()
+    for _ = 1, 2 do
+        for i = #containers, 1, -1 do NS.Safe(containers[i].Layout, containers[i]) end
+    end
+end
+Kit.Settle = Settle
+
 local function RefreshOpen()
     for _, list in ipairs({ windows, panels }) do
         for _, f in ipairs(list) do
             if f:IsVisible() then f:Refresh() end
         end
     end
+    Settle()                                    -- a tela pode ter trocado o texto de um botao
 end
 
 local function Relayout()
     for i = 1, #relayouts do NS.Safe(relayouts[i]) end
+    Settle()
 end
 
 local function Repaint()
@@ -806,9 +845,15 @@ function Kit.Button(parent, label, w, h, onClick, tip, kind)
     b.text = b.label
 
     local pad = 8
+    -- letra a 160% nao cabe num botao de 20 px: a altura limita
+    local function CapFont(self)
+        local bh = self:GetHeight() or 0
+        fonts[self.label].cap = max(8, floor((bh >= 4 and bh or h) * 0.8))
+    end
     local function Shape(self)
         local bw, bh = self:GetWidth() or 0, self:GetHeight() or 0
         if bw < 4 or bh < 4 then return end
+        CapFont(self)
         if plate then pad = max(6, floor(plate:Shape(bw, bh) * 0.5)) end
         local left = pad
         if self.icon and self.icon:IsShown() then left = pad + self.icon:GetWidth() + 4 end
@@ -819,6 +864,8 @@ function Kit.Button(parent, label, w, h, onClick, tip, kind)
     end
     local function AutoWidth(self)
         if not self._auto then return end
+        CapFont(self)
+        FullSize(self.label)                    -- medir com a letra ja encolhida daria um botao estreito
         local icon = self.icon and self.icon:IsShown() and self.icon:GetWidth() + 4 or 0
         self:SetWidth(max(48, ceil(Natural(self.label)) + icon + max(26, h)))
     end
@@ -924,7 +971,10 @@ function Kit.Link(parent, text, onClick, tip)
     u:SetHeight(1)
     u:SetPoint("BOTTOMLEFT", 0, 1)
     u:SetPoint("BOTTOMRIGHT", 0, 1)
-    local function Size() b:SetSize(ceil(Natural(b.label)) + 2, 18) end
+    local function Size()
+        local px = fonts[b.label].px or 12
+        b:SetSize(ceil(Natural(b.label)) + 2, max(18, ceil(px * 1.2) + 3))
+    end
     function b:Skin()
         local off = not self:IsEnabled()
         self.label:SetColor(off and "grey" or (self.hot and "gold" or "accent"))
@@ -1690,6 +1740,7 @@ function Kit.List(parent, opts)
                 lines[#lines + 1] = raw
             end
         end
+        lines = CutTexts(row._cuts, lines)
         if not lines then return end
         GameTooltip:SetOwner(row, "ANCHOR_TOP")
         AddLines(lines, true)
@@ -1701,7 +1752,12 @@ function Kit.List(parent, opts)
         row.hover:Show()
         row:SetScript("OnUpdate", function(self) if not self:IsMouseOver() then Leave(self) end end)
         if row.item == nil then return end
-        if opts.onEnter then NS.Safe(opts.onEnter, row.item, row) else CutTip(row) end
+        if opts.onEnter then
+            GameTooltip:Hide()
+            NS.Safe(opts.onEnter, row.item, row)
+            if GameTooltip:IsShown() then return end
+        end
+        if not row._tip then CutTip(row) end    -- com Kit.Tooltip(row, ...), ele mostra a dica
     end
     Leave = function(row)
         if not row.hot then return end
@@ -1714,7 +1770,7 @@ function Kit.List(parent, opts)
 
     local function NewRow(i)
         local row = CreateFrame("Button", nil, view)
-        row._kitButton = true
+        row._kitButton, row._listRow = true, true
         row.cells, row.placed = {}, {}
         row.stripe = Fill(row, "band", 0.05)
         row.stripe:SetAllPoints()
@@ -2616,7 +2672,7 @@ function Kit.Stack(parent, gap)
     end
     parent:HookScript("OnSizeChanged", NS.Wrap(function() s:Layout() end))
     parent:HookScript("OnShow", NS.Wrap(function() s:Layout() end))
-    OnRelayout(function() s:Layout() end)
+    containers[#containers + 1] = s
     return s
 end
 
@@ -2647,7 +2703,7 @@ function Kit.Flow(parent, w, gap)
         return widget
     end
     f:HookScript("OnSizeChanged", NS.Wrap(function(self) self:Layout() end))
-    OnRelayout(function() f:Layout() end)
+    containers[#containers + 1] = f
     return f
 end
 

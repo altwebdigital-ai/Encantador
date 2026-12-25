@@ -96,6 +96,8 @@ sec.note:SetText("3 ligadas")
 depois de esconder/mostrar item; `.height`; `stack.onHeight = fn(h)`. Aceita texto do Kit.
 `Kit.Flow(parent, w, gap)`: fila; o que nao cabe desce de linha. `:Add(widget)`, `:Layout()`. O widget e
 criado com a propria fila como pai.
+Os dois se arrumam sozinhos, com o tamanho final das pecas, na troca de letra, idioma e tema (depois do `Refresh` das
+telas abertas). `Kit.Settle()` arruma todos na hora; trocou o texto de um botao fora disso, chame `:Layout()`.
 
 ```lua
 local col = Kit.Stack(sec.body, 8)
@@ -126,7 +128,8 @@ fio:SetPoint("TOPRIGHT", 0, -34)
 
 `Kit.Text(parent, size, colorKey, justify, font)`: uma linha. `font = Kit.TITLE_FONT` pra titulo grande.
 - `SetText(t)`, `SetFormattedText(f, ...)`, `SetColor(chave)`, `SetFontSize(n)`.
-- `Fit(maxWidth)`: corta com reticencias e mostra o inteiro ao passar o mouse.
+- `Fit(maxWidth)`: corta com reticencias e mostra o inteiro ao passar o mouse. Em linha de lista (ou botao com dica
+  propria aberta) a dica da tela vem primeiro; o texto cortado so aparece se ela nao mostrar nada.
 - `Shrink(piso)`: encolhe a letra ate caber na largura (padrao 0.78), depois corta.
 - `Wrap(width)`: varias linhas. `OnDark()`: sombra, pra letra clara sobre peca escura.
 
@@ -151,7 +154,8 @@ Kit.Fill(sec.body, "card", 0.3):SetAllPoints()
 
 `Kit.Button(parent, label, w, h, onClick, tip, kind)`; `onClick(self, botao)`.
 - `kind`: `"primary"` (vinho, um por tela), `"normal"`, `"quiet"` (discreto), `"danger"`.
-- `w = nil`: largura do texto. `h` padrao 24. `tip`: texto, lista ou funcao.
+- `w = nil`: largura do texto, medida com a letra inteira; a letra nunca passa de 80% da altura do botao (a 160%, `h`
+  20 usa letra 16). `h` padrao 24. `tip`: texto, lista ou funcao.
 - `SetLabel`, `GetLabel`, `SetOn(bool)`, `IsOn`, `SetIcon(icon)`, `SetTip(titulo, linhas)` ou `SetTip(linhas)`,
   `SetOnClick(fn)`, `Enable/Disable/SetEnabled`. A dica aparece tambem com o botao desligado: diga o porque.
 
@@ -171,7 +175,7 @@ local ler = Kit.IconButton(win.body, "refresh", 22, "Ler de novo", function() en
 ler:SetPoint("RIGHT", buy, "LEFT", -8, 0)
 ```
 
-`Kit.Link(parent, text, onClick, tip)`: acao secundaria; `SetLabel`. O que o jogador precisa achar
+`Kit.Link(parent, text, onClick, tip)`: acao secundaria; `SetLabel`; a altura (18) cresce com a letra. O que o jogador precisa achar
 rapido vai em botao, nao em link.
 
 ```lua

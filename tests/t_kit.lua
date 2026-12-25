@@ -577,6 +577,83 @@ local out = {} NS.Sink = function(l) out[#out + 1] = l return true end
 local printed = #T.printed win:Open() rawset(win, "GetRegions", function() return fake("cortado", 0, 40, 30, 20, 90) end) NS.RunSlash("layout") NS.Sink = nil rawset(win, "GetRegions", nil)
 ok(#out >= 2 and out[1]:find("cortado", 1, true), "/enc layout sai por NS.Write") eq(#T.printed, printed, "e nao pelo print")
 
+-------------------------------------------------------------------------------
+-- defeitos achados pelas telas
+-------------------------------------------------------------------------------
+do
+    -- letra que mede de verdade: largura = letras x tamanho x 0,6; cabe ou nao na largura do quadro
+    local function real(fs, owner, margin)
+        rawset(fs, "GetUnboundedStringWidth", function(s) return #s._text * (s._px or 12) * 0.6 end)
+        if owner then rawset(fs, "GetWidth", function() return owner:GetWidth() - margin end) end
+        return fs
+    end
+    local broken = {}                            -- junta todos: um defeito nao esconde o outro
+    local function check(v, m) if not v then broken[#broken + 1] = m end T.passed = T.passed + 1 end
+
+    -- 1. botao de largura automatica: texto comprido depois de um curto
+    local fresh = Kit.Button(host, "x", nil, 24) real(fresh.label, fresh, 26) fresh:SetLabel("Desencantar tudo agora")
+    local reused = Kit.Button(host, "x", nil, 24) real(reused.label, reused, 26)
+    reused:SetLabel("Ok") reused:SetLabel("Desencantar tudo agora")
+    local full = math.ceil(22 * 12 * 0.6) + 26
+    check(reused:GetWidth() == full, "1: largura " .. reused:GetWidth() .. ", devia ser " .. full)
+    check(fresh:GetWidth() == full, "1: botao novo") check(reused.label._px == 12, "1: letra inteira, veio " .. tostring(reused.label._px))
+    reused:SetLabel("Ok") check(reused:GetWidth() == 48, "1: encolhe de volta")
+
+    -- a letra nunca fica mais alta que o botao, e a largura e medida com ela
+    local low = Kit.Button(host, "x", nil, 20) real(low.label, low, 26) low:SetLabel("Por tudo")
+    Kit.SetFontScale(1.6) check(low.label._px == 16, "1: letra 160% em botao de 20 px: " .. low.label._px) check(low:GetWidth() == math.ceil(8 * 16 * 0.6) + 26, "1: largura com ela") check(reused.label._px == 19, "1: em botao de 24 px, inteira")
+    Kit.SetFontScale(1) check(low.label._px == 12, "1: volta")
+
+    -- 2. fila e pilha: na troca de letra e de idioma, com o tamanho final dos botoes
+    local col = CreateFrame("Frame", nil, host) col:SetSize(400, 300)
+    local stack = Kit.Stack(col, 5)
+    local flow = Kit.Flow(col, 400, 10) stack:Add(flow)
+    local under = CreateFrame("Frame", nil, col) under:SetSize(50, 20) stack:Add(under)
+    local at = {}
+    local function spyAt(w) rawset(w, "SetPoint", function(s, _, _, _, x, y) at[s] = { x, y } end) end
+    NS.Locale.Add("Ir", "Go to the next one")
+    local b1, b2 = Kit.Button(flow, "Ir", nil, 24), Kit.Button(flow, "Comprar tudo", nil, 24)
+    for _, w in ipairs({ b1, b2 }) do real(w.label, w, 26) w:SetLabel(w:GetLabel()) spyAt(w) flow:Add(w) end
+    spyAt(under) stack:Layout()
+    local function apart(when)
+        check(at[b2][1] == b1:GetWidth() + 10 or at[b2][2] < 0, "2: botoes encavalados " .. when)
+        check(at[under][2] == -(flow:GetHeight() + 5), "2: pilha com a altura velha da fila " .. when)
+    end
+    apart("no comeco") Kit.SetFontScale(1.6) apart("com letra 160%")
+    flow:SetSize(220, 24) flow:Layout() stack:Layout() apart("estreita") Kit.SetFontScale(1) apart("com letra 100%")
+    NS.RunSlash("lang en") apart("em ingles") NS.RunSlash("lang pt") apart("em portugues")
+    -- a tela troca o texto do botao no proprio Refresh (roda na troca de tema)
+    flow:SetSize(400, 24) local pan = Kit.Panel(host, 300, 200) pan:OnShowRefresh(function() b1:SetLabel("Texto bem mais comprido") end)
+    Kit.SetTheme("noite") apart("depois do tema") Kit.SetTheme("livro") b1:SetLabel("Ir") flow:Layout() stack:Layout()
+
+    -- 3. link acompanha a letra
+    local ln = Kit.Link(host, "Ver mais") check(ln:GetHeight() == 18, "3: 100% continua 18")
+    Kit.SetFontScale(1.6) check(ln:GetHeight() >= 19 * 1.2, "3: baixo demais a 160%: " .. ln:GetHeight()) Kit.SetFontScale(1) check(ln:GetHeight() == 18, "3: volta")
+
+    -- 4. Fit num texto da linha nao apaga a dica da linha
+    local shown, who = false, nil
+    local keep = { rawget(GameTooltip, "SetOwner") }
+    rawset(GameTooltip, "SetOwner", function(_, o) tip = { owner = o } shown, who = false, o end)
+    rawset(GameTooltip, "Show", function() shown = true end) rawset(GameTooltip, "Hide", function() shown = false end)
+    rawset(GameTooltip, "IsShown", function() return shown end) rawset(GameTooltip, "GetOwner", function() return who end)
+    local quiet = false
+    local function rowList(onEnter)
+        local l = Kit.List(host, { columns = { { key = "a", flex = true } }, onEnter = onEnter,
+            makeRow = function(r) r.x = real(Kit.Text(r, 12)) r.x:SetText("texto comprido que nao cabe") r.x:Fit(60) end, draw = function() end })
+        l:SetItems({ { a = 1 } }) return l.rows[1]
+    end
+    local function own(_, r) if quiet then return end GameTooltip:SetOwner(r) GameTooltip:SetText("dica da linha") GameTooltip:Show() end
+    local row = rowList(own) run(row, "OnEnter") check(shown and tip[1] == "dica da linha" and #tip == 1, "4: texto cortado apagou a dica da linha: " .. tostring(tip[1]))
+    run(row, "OnLeave") row.x:SetText("ok") run(row, "OnEnter") check(shown and tip[1] == "dica da linha", "4: texto que cabe escondeu a dica da linha")
+    run(row, "OnLeave") check(not shown, "4: sair fecha") quiet = true row.x:SetText("texto comprido que nao cabe") run(row, "OnEnter") check(shown and tip[1] == "texto comprido que nao cabe", "4: linha sem dica para este item mostra o cortado") run(row, "OnLeave") quiet = false
+    local plain = rowList(nil) run(plain, "OnEnter") check(shown and tip[1] == "texto comprido que nao cabe", "4: linha sem dica mostra o cortado") run(plain, "OnLeave")
+    -- o mesmo num botao comum com dica propria posta pela tela
+    local bt = CreateFrame("Button", nil, host) bt:SetScript("OnEnter", function(s) own(nil, s) end) local bx = real(Kit.Text(bt, 12)) bx:SetText("curto") bx:Fit(200)
+    run(bt, "OnEnter") check(shown and tip[1] == "dica da linha", "4: botao com dica propria e texto que cabe")
+    for _, k in ipairs({ "Show", "Hide", "IsShown", "GetOwner" }) do rawset(GameTooltip, k, nil) end
+    if #broken > 0 then error(table.concat(broken, "\n"), 0) end
+end
+
 T.noErrors("nenhum erro no caminho todo")
 
 -- escolha salva de um tema que so sera registrado depois: nao se perde

@@ -33,7 +33,10 @@ end
 -- (Os ouvintes do Kit foram registrados antes: aqui os textos ja trocaram.)
 local relayouts = {}
 local function OnRelayout(fn) relayouts[#relayouts + 1] = fn end
-local function RunRelayouts() for i = 1, #relayouts do NS.Safe(relayouts[i]) end end
+local function RunRelayouts()
+    for i = 1, #relayouts do NS.Safe(relayouts[i]) end
+    Kit.Settle()                                -- etiquetas e cores mudaram de tamanho: arruma as pilhas
+end
 NS.Listen("IDIOMA", RunRelayouts)
 NS.Listen("OPCAO", function(_, section, key)
     if section == "ui" and (key == nil or key == "fontScale") then RunRelayouts() end
