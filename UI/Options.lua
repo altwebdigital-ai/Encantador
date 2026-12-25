@@ -464,7 +464,7 @@ do  -- Precos ----------------------------------------------------------------
     O("check", "prices.useVendor", "Limitar pelo vendedor", "Cap at the vendor price", "Material de vendedor nunca vale mais do que ele cobra.", "Vendor materials are never worth more than the vendor charges.")
     O("slider", "prices.baitPct", "Ignorar preço isca", "Ignore bait prices", "Preço abaixo desta parte do normal é tratado como engano. Zero aceita tudo.", "A price below this share of the usual one is treated as a mistake. Zero accepts all.", { min = 0, max = 90, step = 5, fmt = PCT })
     S("Meus preços", "My prices")
-    O("prices", nil, "Preços digitados", "Typed prices", "Valem mais que qualquer fonte. Apague para voltar ao automático.", "They beat every source. Clear one to go back to automatic.", { full = true, id = "manual", also = { "prices.manual" } })
+    O("prices", nil, "Preços digitados", "Typed prices", "A caixa apagada mostra o preço automático (auto). Digite o seu para valer no lugar dele; o x tira o seu e volta ao automático.", "A dimmed box shows the automatic price (auto). Type yours to use it instead; the x removes yours and goes back to automatic.", { full = true, id = "manual", also = { "prices.manual" } })
 end
 
 do  -- Mensagens -------------------------------------------------------------
@@ -1294,7 +1294,17 @@ function BLOCKS.prices(parent, def)
             if v == nil then f.extra[c.id] = true end       -- a linha nao some da mao de quem apagou
             if Has("Prices", "SetManual") then Call("Prices", "SetManual", c.id, v) end
         end })
+        c.x = Kit.IconButton(c.box, "close", 18, "Tirar o meu preço: volta ao automático", function()
+            if not c.id then return end
+            f.extra[c.id] = true
+            if Has("Prices", "SetManual") then Call("Prices", "SetManual", c.id, nil) end
+            c.box:ClearFocus()
+            c.box:SetValue(nil)
+            Options.Refresh()
+        end)
         c.box:SetPoint("RIGHT")
+        c.x:SetPoint("RIGHT", c.box, "RIGHT", -3, 0)      -- dentro da caixa, como em campo de busca
+        c.x:SetFrameLevel((c.box:GetFrameLevel() or 1) + 5)
         c.name = Kit.Text(c, 12, "text")
         c.name:SetPoint("LEFT", c.icon, "RIGHT", 6, 0)
         f.cells[i] = c
@@ -1317,8 +1327,11 @@ function BLOCKS.prices(parent, def)
             end
             c.name:SetText(tostring(Call("Mats", "Name", id) or "?"))
             local ok, price = NS.Safe(NS.Prices and NS.Prices.Get or function() end, id)
-            c.box:SetPlaceholder(ok and tonumber(price) and NS.Money(price) or "sem preço")
-            if not c.box.focused then c.box:SetValue(Call("Prices", "Manual", id)) end
+            -- o automatico e so para ler; a caixa guarda apenas o preco que o jogador digitou
+            local mine = Call("Prices", "Manual", id)
+            c.box:SetPlaceholder(ok and tonumber(price) and NS.T("auto %s", NS.Money(price)) or NS.T("sem preço"))
+            c.x:SetShown(mine ~= nil)
+            if not c.box.focused then c.box:SetValue(mine) end
             c:Show()
         end
         for i = #ids + 1, #self.cells do
@@ -1331,7 +1344,7 @@ function BLOCKS.prices(parent, def)
         self.note:Wrap(w)
         local y = Height(self.note) + 8
         local k = max(1, Font())
-        local cols = max(1, min(3, floor((w + 20) / (270 * k + 20))))
+        local cols = max(1, min(3, floor((w + 20) / (290 * k + 20))))
         local cw, rh = floor((w - 20 * (cols - 1)) / cols), max(28, floor(18 * k) + 10)
         local n = 0
         for _, c in ipairs(self.cells) do
@@ -1340,7 +1353,7 @@ function BLOCKS.prices(parent, def)
                 c:ClearAllPoints()
                 c:SetPoint("TOPLEFT", col * (cw + 20), -(y + row * rh))
                 c:SetSize(cw, 26)
-                local bw = floor(92 * k)
+                local bw = floor(104 * k)
                 c.box:SetWidth(bw)
                 c.name:Fit(max(30, cw - bw - 22 - 14))
                 n = n + 1
@@ -1796,6 +1809,27 @@ local GAP = 20                          -- entre colunas
 local ROW = 10                          -- entre linhas
 local MARGIN = 42                       -- faixa de titulo e margem de uma secao
 
+-- O ajuste fino: fica guardado atras de "Mais opções" no fim da pagina. A busca e
+-- Options.Jump abrem sozinhas quando a opcao procurada esta aqui.
+local EXTRA = {}
+for name in ([[
+ui.away ui.awayOn ui.scaleAuto ui.opacity ui.locked ui.hideCombat ui.clickSound cores news.auto
+svc.inInstance relay.on svc.chDefense svc.chServices svc.chWorld svc.chOther svc.general svc.hideCities words.genLearned words.genFav words.genUnlearned words.genCity words.genLinks
+svc.alert svc.lifetime svc.dedupe svc.keepHours svc.tradeTop svc.useTarget svc.autoAsked svc.jobFromTrade svc.popupNewest svc.popupWhisper hl.all hl.text hl.bar hl.alpha hl.block hl.icon people.useGlobal
+svc.autoGeneral svc.skipCities svc.bypassMax svc.toRaid svc.inviteDelay svc.reinvite svc.trimRealm svc.accept svc.acceptOnly svc.msgDelay svc.welcomeManual svc.welcomeWhisper svc.welcomeHelp svc.orderOnJoin svc.delayOrder mark.float
+trade.spotOnlyAsked trade.count trade.whenOff trade.autoOrder trade.useMine trade.expense trade.announce apply.autoConfirm apply.closeGame apply.q1 apply.q2 apply.q3 apply.q4 apply.d1 apply.d2 apply.d3 apply.d4
+nod.chat fila.snooze fila.chat guard.maxIlvl guard.enchanted guard.onlyBound guard.margin guard.confirmValue learn.weight de.keepMats de.tipKey de.tipMax de.tipID de.tipIlvl de.tipTitle de.tipRange de.tipDist de.tipZero de.tipSources de.tipReal de.tipAll
+ah.sound ah.weapon ah.armor ah.minSales ah.maxStockDays ah.pages ah.perMinute ah.quoteSeconds char:compras.useBags prices.useAux prices.baitPct prices.useVendor
+msg.plainMats msg.plainEnchants msg.lower msg.shortMoney msg.greetBook msg.whisperMats msg.spamWarn msgPag.route msgPag.emote msgPag.debounce answers.cmdsGroup answers.cmdsOwn answers.common.preco answers.common.mats answers.common.pode answers.guild answers.whisperReply answers.invite answers.addOrder answers.delay answers.stdPrice char:ads.auto char:ads.lfw log.max log.keep log.clearOnClose
+]]):gmatch("%S+") do EXTRA[name] = true end
+local function IsExtra(def) return EXTRA[def.key or ""] or EXTRA[def.id or ""] or false end
+local function MoreOpen(key) return Table(NS.DB().ui.moreOptions)[key] == true end
+local function SetMore(key, on)
+    local all = NS.DB().ui.moreOptions
+    if type(all) ~= "table" then all = {} NS.DB().ui.moreOptions = all end
+    all[key] = on or nil
+end
+
 local function BuildPage(key)
     local b = built[key]
     if b then return b end
@@ -1827,27 +1861,6 @@ local function BuildPage(key)
         end
     end
     return b
-end
-
--- O ajuste fino: fica guardado atras de "Mais opções" no fim da pagina. A busca e
--- Options.Jump abrem sozinhas quando a opcao procurada esta aqui.
-local EXTRA = {}
-for name in ([[
-ui.away ui.awayOn ui.scaleAuto ui.opacity ui.locked ui.hideCombat ui.clickSound cores news.auto
-svc.inInstance relay.on svc.chDefense svc.chServices svc.chWorld svc.chOther svc.general svc.hideCities words.genLearned words.genFav words.genUnlearned words.genCity words.genLinks
-svc.alert svc.lifetime svc.dedupe svc.keepHours svc.tradeTop svc.useTarget svc.autoAsked svc.jobFromTrade svc.popupNewest svc.popupWhisper hl.all hl.text hl.bar hl.alpha hl.block hl.icon people.useGlobal
-svc.autoGeneral svc.skipCities svc.bypassMax svc.toRaid svc.inviteDelay svc.reinvite svc.trimRealm svc.accept svc.acceptOnly svc.msgDelay svc.welcomeManual svc.welcomeWhisper svc.welcomeHelp svc.orderOnJoin svc.delayOrder mark.float
-trade.spotOnlyAsked trade.count trade.whenOff trade.autoOrder trade.useMine trade.expense trade.announce apply.autoConfirm apply.closeGame apply.q1 apply.q2 apply.q3 apply.q4 apply.d1 apply.d2 apply.d3 apply.d4
-nod.chat fila.snooze fila.chat guard.maxIlvl guard.enchanted guard.onlyBound guard.margin guard.confirmValue learn.weight de.keepMats de.tipKey de.tipMax de.tipID de.tipIlvl de.tipTitle de.tipRange de.tipDist de.tipZero de.tipSources de.tipReal de.tipAll
-ah.sound ah.weapon ah.armor ah.minSales ah.maxStockDays ah.pages ah.perMinute ah.quoteSeconds char:compras.useBags prices.useAux prices.baitPct prices.useVendor
-msg.plainMats msg.plainEnchants msg.lower msg.shortMoney msg.greetBook msg.whisperMats msg.spamWarn msgPag.route msgPag.emote msgPag.debounce answers.cmdsGroup answers.cmdsOwn answers.common.preco answers.common.mats answers.common.pode answers.guild answers.whisperReply answers.invite answers.addOrder answers.delay answers.stdPrice char:ads.auto char:ads.lfw log.max log.keep log.clearOnClose
-]]):gmatch("%S+") do EXTRA[name] = true end
-local function IsExtra(def) return EXTRA[def.key or ""] or EXTRA[def.id or ""] or false end
-local function MoreOpen(key) return Table(NS.DB().ui.moreOptions)[key] == true end
-local function SetMore(key, on)
-    local all = NS.DB().ui.moreOptions
-    if type(all) ~= "table" then all = {} NS.DB().ui.moreOptions = all end
-    all[key] = on or nil
 end
 
 -- Poe as pecas em 1 a 3 colunas, linha por linha, e mede as secoes.
@@ -2207,6 +2220,7 @@ NS.Slash("opcoes", function(arg)
 end, "abre as opções (com uma palavra: vai direto na opção)")
 
 NS.Locale.Add({
+    ["Tirar o meu preço: volta ao automático"] = "Remove my price: back to automatic", ["auto %s"] = "auto %s",
     ["Mais opções (%d)"] = "More options (%d)", ["Menos opções"] = "Fewer options", ["Ajustes finos. O que está à vista já basta para a maioria."] = "Fine tuning. What is in sight is enough for most people.",
     ["Ligar tudo de novo"] = "Turn everything back on",
     ["Está tudo desligado. Este botão liga de novo o que estava ligado antes."] = "Everything is off. This button turns back on what was on before.",

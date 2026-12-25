@@ -128,7 +128,7 @@ check({
     { "[Enchanting] Chest: Stamina || Weapon: Crusader - whisper me!", "oferta" }, { BOOK .. " Chest: Stamina || Weapon: Crusader - whisper me!", "oferta" },
     { "[Enchanting] Weapon: Crusader - whisper me!", "oferta" }, { "Weapon: Crusader - whisper me!", "oferta" }, { BOOK, "oferta" },
     { BOOK .. " pst", "oferta" }, { "LFW " .. BOOK .. " Weapon: Crusader - whisper me!", "oferta" },
-    { "Enchanter available! Whisper me your enchant.", "oferta" }, { "Enchanter available! Whisper me your enchant. " .. BOOK, "oferta" },
+    { "LFW Enchanter! Your mats, tips welcome. Whisper me the enchant you need.", "oferta" }, { "LFW Enchanter! Your mats, tips welcome. Whisper me the enchant you need. " .. BOOK, "oferta" },
     { "Chest: +7 Stam, 2H Weapon: +15 Agi, Boots: Minor Speed", "oferta" }, { "chest: stamina / boots: minor speed / weapon: crusader pst me", "oferta" },
     { "Need enchants? Chest: Stamina | Weapon: Crusader | whisper me", "oferta" }, { "anyone need enchants? weapon: crusader, fiery, boots: minor speed", "oferta" },
     { "if you need an enchant: chest: stamina, weapon: crusader", "oferta" }, { "crusader, fiery, minor speed boots, msg me", "oferta" },

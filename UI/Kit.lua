@@ -43,11 +43,12 @@ local THEMES = {
     },
     noite = {
         label = "Noite (página escura)", paper = false, page = "PageDark",
-        bg = { 0.16, 0.125, 0.098 }, card = { 0.22, 0.175, 0.135 }, edge = { 0.62, 0.48, 0.24 },
-        gold = { 1.00, 0.82, 0.36 }, text = { 0.97, 0.93, 0.83 }, dim = { 0.80, 0.74, 0.62 },
-        accent = { 0.95, 0.70, 0.38 }, line = { 0.85, 0.70, 0.40 }, primary = { 0.45, 0.10, 0.08 },
+        -- azul-noite com dourado: combina com o brilho roxo do icone e nao vira barro
+        bg = { 0.085, 0.085, 0.135 }, card = { 0.150, 0.145, 0.215 }, edge = { 0.60, 0.49, 0.28 },
+        gold = { 1.00, 0.82, 0.36 }, text = { 0.95, 0.94, 0.92 }, dim = { 0.74, 0.73, 0.80 },
+        accent = { 1.00, 0.80, 0.44 }, line = { 0.80, 0.66, 0.38 }, primary = { 0.45, 0.10, 0.08 },
         green = { 0.44, 0.86, 0.55 }, red = { 1.00, 0.50, 0.44 }, amber = { 0.95, 0.72, 0.29 },
-        grey = { 0.68, 0.65, 0.60 }, blue = { 0.55, 0.78, 1.00 }, band = { 0.80, 0.62, 0.30 },
+        grey = { 0.68, 0.65, 0.60 }, blue = { 0.55, 0.78, 1.00 }, band = { 0.52, 0.50, 0.80 },
     },
 }
 local THEME_ORDER = { "livro", "noite" }
@@ -781,7 +782,7 @@ end
 -------------------------------------------------------------------------------
 -- Medida unica das placas: a ponta tem CAP da altura, e o desenho dela ocupa
 -- quatro quintos disso. Texto e icone comecam depois (PlatePad).
-local CAP, CAP_INK = 0.9, 0.86
+local CAP, CAP_INK = 0.9, 0.95
 local function PlateCap(w, h) return max(4, min(floor(h * CAP), floor(w * 0.22))) end
 local function PlatePad(w, h) return ceil(PlateCap(w, h) * CAP_INK) end
 Kit.PlatePad = PlatePad
@@ -876,7 +877,8 @@ function Kit.Button(parent, label, w, h, onClick, tip, kind)
         -- o enfeite das pontas nao e lugar de texto nem de icone
         if plate then plate:Shape(bw, bh) pad = PlatePad(bw, bh) end
         local icon = self.icon and self.icon:IsShown() and self.icon:GetWidth() or 0
-        local gap = icon > 0 and self.label:GetText() ~= nil and self.label:GetText() ~= "" and 5 or 0
+        local gap = icon > 0 and self.label:GetText() ~= nil and self.label:GetText() ~= "" and 2 or 0
+        local air = icon > 0 and floor(icon * 0.17) or 0     -- folga transparente em volta do desenho do icone
         self.label:ClearAllPoints()
         self.label:SetPoint("LEFT", pad + icon + gap, 0)
         self.label:SetPoint("RIGHT", -pad, 0)
@@ -885,7 +887,7 @@ function Kit.Button(parent, label, w, h, onClick, tip, kind)
             -- icone e texto sao um grupo so, no meio do botao
             local room = max(0, bw - 2 * pad - icon - gap)
             local text = gap > 0 and min(room, ceil(Natural(self.label))) or 0
-            local x = floor((bw - icon - gap - text) / 2 + 0.5)
+            local x = floor((bw - (icon - air) - gap - text) / 2 + 0.5) - air
             self.icon:ClearAllPoints()
             self.icon:SetPoint("LEFT", x, 0)
             if gap > 0 then
@@ -918,9 +920,11 @@ function Kit.Button(parent, label, w, h, onClick, tip, kind)
         local on, off = self.on, not self:IsEnabled()
         local hot = self.hot and not off
         if quiet then
-            fill:SetFill(on and "primary" or "card", on and 1 or (hot and 1 or 0.55))
-            edge:Set("edge", hot and 1 or 0.6)
-            self.label:SetColor(on and "btnText" or "text")
+            -- o seletor aberto nao vira vinho: so acende a borda em dourado
+            local open = on and self.isDropdown
+            fill:SetFill(on and not open and "primary" or "card", (on or hot) and 1 or 0.55)
+            edge:Set(open and "gold" or "edge", (hot or open) and 1 or 0.6)
+            self.label:SetColor(on and not open and "btnText" or "text")
         else
             plate:Row((kind == "primary" or on) and 1 or 0)
             plate:Tint(self.down and not off and 0.72 or 1)
@@ -2233,7 +2237,7 @@ function Kit.Dropdown(parent, w, options, get, set, tip, kind)
     local skin = b.Skin
     function b:Skin()
         skin(self)
-        SetIcon(arrow, self.on and "up" or "down", (self.on or kind) and "btnText" or "text")
+        SetIcon(arrow, self.on and "up" or "down", kind and "btnText" or self.on and "gold" or "text")
     end
     local function Options()
         local o = options

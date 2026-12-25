@@ -42,7 +42,7 @@ local function said(part) for _, l in ipairs(T.printed) do if l:find(part, 1, tr
 
 -- texto pelos favoritos ------------------------------------------------------
 local text, info = A.Text()
-eq(info.generated, false, "sem favorito: texto escrito") eq(text, "Enchanter available! Whisper me your enchant.", "sem livro sai sem ele") eq(info.noBook, true, "e avisa")
+eq(info.generated, false, "sem favorito: texto escrito") eq(text, "LFW Enchanter! Your mats, tips welcome. Whisper me the enchant you need.", "sem livro sai sem ele") eq(info.noBook, true, "e avisa")
 recipe(1, "weapon", "Crusader") recipe(2, "boots", "+5 Agi") recipe(3, "chest", "+4 Stats") recipe(4, "chest", "+100 HP")
 recipe(5, "bracer", "+5 Str") recipe(6, "bracer", "+7 Sta") recipe(7, "bracer", "+5 Agi") recipe(8, "weapon", "+30 Spell Power") recipe(9, "bracer", "+5 Str") recipe(10, "cloak", "+3 Res") off[10] = true
 text, info = A.Text()
@@ -68,7 +68,7 @@ o().auto = false eq(A.Text(), "Best enchants: Chest: +4 Stats. " .. BOOK, "conge
 A.SetText("a | b") eq((A.Text()), "a || b", "barra dobrada conta no tamanho") eq(select(2, A.Text()).length, 6, "6 bytes")
 A.SetText("at {pin}") local before = pins text, info = A.Text() eq(pins, before, "ler nao mexe no mapa") eq(info.length, 2 + 105, "pin estimado")
 A.SetText(("a"):rep(260)) eq(select(2, A.Text()).left, -5, "5 a mais") local sent, why = A.Post("say") eq(sent, false, "recusa") ok(why:find("5", 1, true), "diz quantos") eq(#T.sent, 0, "nada mandado")
-A.SetText("") sent, why = A.Post("say") eq(why, "anúncio vazio", "vazio") A.SetText(nil) eq(M.Get("adText"):sub(1, 9), "Enchanter", "volta ao padrao") A.SetText(T.SECRET) ok((A.Text()) ~= "", "secreto")
+A.SetText("") sent, why = A.Post("say") eq(why, "anúncio vazio", "vazio") A.SetText(nil) eq(M.Get("adText"):sub(1, 13), "LFW Enchanter", "volta ao padrao") A.SetText(T.SECRET) ok((A.Text()) ~= "", "secreto")
 
 -- publicar --------------------------------------------------------------------
 A.SetText("hello") T.sent = {}

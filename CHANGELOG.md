@@ -1,5 +1,21 @@
 # Encantador - Changelog
 
+## 0.1.4 (primeiros prints do jogo)
+
+- Botões com ícone: ícone e texto centrados pelo que se vê, com mais folga do
+  enfeite das pontas. Botões de dentro das listas todos no mesmo estilo liso.
+- Mensagens > Comandos !: a linha de cadastro ficou "Palavra, responde,
+  Meu preço", com uma lista para escolher o encantamento.
+- Opções: o botão "Mais opções" não abria (erro no clique). Corrigido, com
+  teste que clica de verdade.
+- Opções > Preços digitados: a caixa mostrava o preço automático como se fosse
+  seu e parecia impossível apagar. Agora o automático fica ao lado, só para
+  ler; a caixa guarda apenas o seu preço e tem um x para tirar.
+- Tema Noite com cores novas: azul-noite com dourado no lugar do marrom. O
+  seletor aberto não fica mais vinho, só acende a borda.
+- Anúncio de fábrica novo: "LFW Enchanter! Your mats, tips welcome. Whisper me
+  the enchant you need." com o link do livro.
+
 ## 0.1.3
 
 - Tour: na primeira vez, um passeio curto por tudo que o add-on faz, no mesmo

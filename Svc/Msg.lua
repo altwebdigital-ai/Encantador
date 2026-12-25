@@ -140,7 +140,7 @@ Def("mageFood", G_MAGE, { "item" }, "Comida e água", "convite para comida ou á
     "Hi {name}, invite sent. I'll make you some {item}.")
 
 Def("adText", G_AD, { "lista" }, "Anúncio escrito", "texto do anúncio escrito por mim",
-    "Enchanter available! Whisper me your enchant. {book}")
+    "LFW Enchanter! Your mats, tips welcome. Whisper me the enchant you need. {book}")
 Def("adTail", G_AD, {}, "Fim do anúncio", "fim do anúncio montado pelos favoritos",
     "whisper me!")
 Def("adMore", G_AD, {}, "Anúncio cortado", "quando o anúncio não coube inteiro",

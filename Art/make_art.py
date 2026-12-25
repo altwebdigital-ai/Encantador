@@ -38,9 +38,9 @@ ImageDraw.Draw(m).rectangle([0, 0, 76, 76], fill=255)
 page.paste(flip, (0, 0), m)
 save(page, "Page")
 
-# --- pagina escura: mesma textura, tom de couro velho
+# --- pagina escura: mesma textura, azul-noite
 lum = page.convert("L")
-LO, HI = (12, 9, 7), (50, 40, 31)
+LO, HI = (10, 10, 18), (40, 38, 60)
 lut = []
 for ch in range(3):
     lut += [int(lerp(LO[ch], HI[ch], (i / 255.0) ** 1.25)) for i in range(256)]

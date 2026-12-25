@@ -497,7 +497,7 @@ function Answers.Others()
     for _, p in ipairs(Answers.Popular()) do seen[p.id] = true end
     for _, r in ipairs(List(Ask("Prof", "All", { learned = true, available = true }))) do
         local effect = type(r) == "table" and Str(r.effect)
-        if effect and not seen[r.id] and (Ask("Prof", "Available", r.id)) == true then
+        if effect and r.slot ~= "other" and not seen[r.id] and (Ask("Prof", "Available", r.id)) == true then
             local low, slot = Lower(effect), Str(List(NS.Vocab and NS.Vocab.SLOT_EN)[r.slot])
             for _, word in ipairs({ low, slot and low .. " " .. Lower(slot) or low }) do
                 local ids = List((Ask("Match", "Resolve", word)))

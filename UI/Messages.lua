@@ -413,15 +413,44 @@ function cmds.build(pane)
 
     local foot = P.Dock(pane, "BOTTOM", 7)
     pane.foot = foot
-    local edit = foot:Flow(6)
-    pane.cmd = edit:Add(Kit.EditBox(edit, 120, 24, { placeholder = "!comando", maxLetters = 30 }))
-    pane.of = EnchantBox(edit, 190)
-    pane.cost = edit:Add(Kit.EditBox(edit, 130, 24, { placeholder = "Preço: 5g", maxLetters = 60 }))
-    pane.reply = edit:Add(Kit.EditBox(edit, 250, 24, { placeholder = "ou um texto seu", maxLetters = TEXT_MAX }))
+    -- linha 1: a palavra, o encantamento (escolhido numa lista) e o preco dele
+    local edit = foot:Flow(8)
+    P.Label(edit, "Palavra", "text")
+    pane.cmd = edit:Add(Kit.EditBox(edit, 130, 24, { placeholder = "!comando", maxLetters = 30 }))
+    P.Label(edit, "responde", "text")
+    pane.of = edit:Add(Kit.Dropdown(edit, 250, function()
+        local out = { { value = false, label = "Um texto meu (escrito abaixo)" } }
+        local rows = {}
+        for _, r in ipairs(List(Do("Prof", "All", { learned = true }))) do
+            if type(r) == "table" and r.slot ~= "other" then rows[#rows + 1] = { value = r.id, label = Enchant(r.id) } end
+        end
+        table.sort(rows, function(a, b) return a.label < b.label end)
+        for _, r in ipairs(rows) do out[#out + 1] = r end
+        return out
+    end, function() return pane.of and pane.of.id or false end, function(v)
+        pane.of.id = v or nil
+        pane.reply:SetShown(not pane.of.id)
+        pane.row2:Layout()
+        pane.foot:Layout()
+    end, "Escolha o encantamento: a resposta manda os materiais dele e o seu preço."))
+    function pane.of:Pick(id)
+        self.id = id
+        self:Refresh()
+        if pane.reply then
+            pane.reply:SetShown(not id)
+            pane.row2:Layout()
+        end
+    end
+    P.Label(edit, "Meu preço", "text")
+    pane.cost = edit:Add(Kit.EditBox(edit, 96, 24, { placeholder = "Ex.: 5g", maxLetters = 60 }))
+    -- linha 2: texto livre (so sem encantamento) e os botoes
+    local edit2 = foot:Flow(8)
+    pane.row2 = edit2
+    pane.reply = edit2:Add(Kit.EditBox(edit2, 430, 24, { placeholder = "Texto da resposta. [12345] vira o link do item.", maxLetters = TEXT_MAX }))
+    edit = edit2
     pane.save = edit:Add(Kit.Button(edit, "Adicionar", nil, 24, function()
         local cmd, id, cost = P.Trim(pane.cmd:GetText()), pane.of.id, P.Trim(pane.cost:GetText())
         if cmd ~= "" and cmd:sub(1, 1) ~= "!" then cmd = "!" .. cmd end
-        if not id and P.Trim(pane.of:GetText()) ~= "" then return P.Tell(false, "escolha um encantamento da lista que aparece ao digitar") end
         if pane.auto and id == pane.auto and cmd == pane.autoCmd then
             if P.Tell(Do("Answers", "SetPrice", id, cost, true), nil, "Preço gravado") then EditCommand(pane) end
             return
@@ -1203,6 +1232,8 @@ function Page.Card()
 end
 
 NS.Locale.Add({
+    ["Palavra"] = "Word", ["responde"] = "answers", ["Um texto meu (escrito abaixo)"] = "My own text (written below)", ["Texto da resposta. [12345] vira o link do item."] = "Answer text. [12345] becomes the item link.",
+    ["Escolha o encantamento: a resposta manda os materiais dele e o seu preço."] = "Pick the enchant: the answer sends its materials and your price.",
     ["Meu preço"] = "My price", ["Quanto você cobra por este encantamento. Vale na hora."] = "What you charge for this enchant. Takes effect at once.", ["Os outros que você aprendeu"] = "The others you have learned",
     ["Mais procurados que você aprendeu: já respondem sozinhos"] = "Most wanted you have learned: they already answer",
     ["ou um texto seu"] = "or your own text", ["Preço: 5g"] = "Price: 5g", 

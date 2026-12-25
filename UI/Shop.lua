@@ -161,7 +161,7 @@ local function BuildEnchants(pane, sec)
             end, function()
                 return row.item and (Num(row.item.craftable) or 0) > 0 and "Abre a página Encantar com este encantamento escolhido"
                     or "Ainda faltam materiais para este"
-            end)
+            end, "quiet")
             row:Place(row.go, "go")
             row.x = Kit.IconButton(row, "close", 18, "Tirar da lista", function()
                 if row.item then Do("Shop", "Set", row.item.id, 0) end
