@@ -532,7 +532,7 @@ local function start(opt)
     NS = T.load(base, FILES)
     Kit = NS.Kit
     if not opt.empty then
-        for id, price in pairs(PRICES) do NS.Prices.Record(id, price) end
+        for id, price in pairs(PRICES) do NS.Prices.Record(id, price, 200) end
         if opt.bags then opt.bags() end
     end
     T.fire("PLAYER_ENTERING_WORLD", true, false)
@@ -1234,7 +1234,7 @@ do  -- procurar, conferir, comprar
     ok(shows(panel, "Ainda não sei o preço de nenhum material"), "sem precos explica")
     local mats, undo = wrap(Scan, "ReadMats") press(panel, "Ler preços dos materiais") eq(#mats, 1, "le os precos") eq(A.keys, 1, "pediu pra AH") undo()
     ok(not button(panel, "Procurar tudo"):IsEnabled(), "lendo: nao comeca outra") Scan.Stop() T.advance(1) tick()
-    for id, price in pairs(PRICES) do NS.Prices.Record(id, price) end T.advance(1) tick()
+    for id, price in pairs(PRICES) do NS.Prices.Record(id, price, 200) end T.advance(1) tick()
     ok(shows(panel, "Clique em Procurar tudo: vejo armas"), "primeira vez") noLayoutProblem(panel, "AH vazia")
     for label, say in pairs({ ["Minha lista  0"] = "Sua lista está vazia", ["Candidatos  0"] = "os candidatos vêm dos dados dele", ["Comprados  0"] = "Nada comprado por aqui ainda." }) do
         press(panel, label) ok(shows(panel, say), label .. ": explica") noLayoutProblem(panel, label) press(panel, "Achados  0")
@@ -1273,7 +1273,7 @@ do  -- procurar, conferir, comprar
     press(panel, "Conferir o próximo") eq(inspect[#inspect][1].id, 9806, "o mesmo item") Scan.Stop() T.advance(1) tick()
 
     -- a peca chega do correio
-    put(3, 1, 9808, { guid = "Item-anel", bound = false }) bagsChanged() tick() ok(button(panel, "Prontos para desencantar: 1 · no correio: 1"), "chegou") press(panel, "Prontos para desencantar: 1 · no correio: 1") eq(NS.UI.QueueWindow.IsShown(), true, "abre a janelinha") NS.UI.QueueWindow.Close()
+    T.fire("MAIL_SHOW") put(3, 1, 9808, { guid = "Item-anel", bound = false }) bagsChanged() T.fire("MAIL_CLOSED") tick() ok(button(panel, "Prontos para desencantar: 1 · no correio: 1"), "chegou") press(panel, "Prontos para desencantar: 1 · no correio: 1") eq(NS.UI.QueueWindow.IsShown(), true, "abre a janelinha") NS.UI.QueueWindow.Close()
     press(panel, "Comprados  2") list = listWith(panel, "where") eq(cell(rowOf(list, "Blackstone"), "where"), "nas bolsas", "situacao") eq(cell(rowOf(list, "Precision"), "where"), "no correio", "situacao") ok(shows(panel, "2 compras: 79s"), "totais") noLayoutProblem(panel, "comprados")
     hover(rows(list)[1]) ok(tipHas("comprado por="), "dica") rowOf(list, "Blackstone").keep:Click() eq(#T.popups, 1, "ficar com a peca pergunta") T.answer(false) eq(#Scan.Pending(), 2, "Nao") rowOf(list, "Blackstone").keep:Click() T.answer(true) T.advance(0.5) tick() eq(#Scan.Pending(), 1, "Sim") eq(cell(rowOf(list, "Blackstone"), "where"), "ficou com você", "marcada")
 
@@ -1297,10 +1297,21 @@ do  -- procurar, conferir, comprar
     local watched = {}
     MercadorNS = { Watch = { Add = function(id, copper) watched[id] = copper return true end }, Market = { AgeHours = function() return 6 end, Info = function(id) return { reference = PRICES[id], minBuyout = PRICES[id], quantity = 2 } end,
         Each = function(fn) fn(9805, { minBuyout = 2000 }) fn(9812, { minBuyout = 90000 }) end } } MercadorMarket = { stamp = T.server - 100 * 3600 }
+    NS.Prices.Record(DUST, PRICES[DUST], 2) T.advance(1) tick()        -- a leitura usada viu 2 a venda; o Mercador nao manda no aviso
     scanAll(panel) list = listWith(panel, "roi") row = rowOf(list, "Robe of the Night Owl") row:Click() answer(9801, { auction(120, 9801, 2100) }) press(panel, "Vigiar no Mercador") eq(watched[9801], row.item.maxPay, "ate o teto calculado")
     ok(cell(row, "name"):find("poucos leilões", 1, true), "aviso na linha") hover(row) ok(tipHas("Poucos leilões: só 2 de"), "e na dica")
     Scan.Candidates(true) T.advance(6) press(panel, "Achados  7") Scan.CancelQuote() T.advance(6) tick() press(panel, "Candidatos  1") list = listWith(panel, "roi") eq(#rows(list), 1, "so o que da lucro") hover(rows(list)[1]) ok(tipHas("confira na AH"), "diz que e do Mercador") noLayoutProblem(panel, "candidatos")
     T.noErrors("AH")
+
+    -- preco velho ou de poucos leiloes: aparece marcado, nao e recomendado, e a tela diz o que fazer
+    MercadorNS, MercadorMarket = nil, nil T.advance(61) NS.Emit("OPCAO", "prices")
+    for id, price in pairs(PRICES) do NS.Prices.Record(id, price, 200) end NS.DB().prices.seen["Forever-Horde"][DUST] = { PRICES[DUST], NS.Now(), 1 } NS.DB().prices.seen["Forever-Horde"][11174] = { PRICES[11174], NS.Now() - 80 * 3600, 200 }
+    T.advance(6) NS.Emit("PRECOS") T.advance(1) T.advance(5) tick() scanAll(panel) press(panel, "Achados  " .. #Scan.Rows("achados"))
+    local _, hid = Scan.Rows("achados") ok((hid.preco_velho or 0) > 0, "peitos verdes 41-45 ficam de fora") for _, x in ipairs(Scan.Rows("achados")) do ok(x.id ~= 9801, "e nao sao recomendados") end
+    Scan.ListAdd(T.items[9801].link) press(panel, "Minha lista  1") list = listWith(panel, "max") row = rows(list)[1] ok(cell(row, "name"):find("preço velho", 1, true) and cell(row, "name"):find("poucos leilões", 1, true), "marcado: " .. cell(row, "name")) eq(row.item.maxPay, nil, "sem compre ate") hover(row) ok(tipHas("preço de material velho: clique em Ler preços"), "e o motivo")
+    Scan.ListClear() NS.DB().ah.view = "achados" for _, e in pairs(NS.DB().prices.seen["Forever-Horde"]) do e[2] = NS.Now() - 80 * 3600 end T.advance(6) NS.Emit("PRECOS") T.advance(1) Tab.Refresh() T.advance(5) tick()
+    ok(shows(panel, "são velhos ou de poucos leilões"), "nenhum preco serve: diz") ok(button(panel, "Ler preços dos materiais"), "e oferece ler") noLayoutProblem(panel, "precos velhos")
+    for id, price in pairs(PRICES) do NS.Prices.Record(id, price, 200) end T.advance(1) tick() T.noErrors("precos duvidosos")
 
     -- pior caso de letra, em todas as vistas
     for _, v in ipairs({ { "en", "noite", 1.6 }, { "pt", "livro", 1.6 }, { "en", "livro", 0.7 } }) do

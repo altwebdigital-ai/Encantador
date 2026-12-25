@@ -28,6 +28,7 @@ Faça na ordem: do que não gasta nada para o que gasta. Se algo falhar, digite 
 - [ ] Convidar, sussurrar e abrir a troca: a barra mostra o pedido e os materiais.
 - [ ] Encante pela barra. Se o item já tem encantamento, ele pergunta antes.
 - [ ] O pagamento aparece em Histórico, uma vez só.
+- [ ] Mensagens > Comandos !: ligue "Responder comandos por sussurro", ponha um preço em Fiery Weapon e peça a um amigo para sussurrar `!fiery`: ele recebe cada material numa linha e o seu preço.
 - [ ] Nenhum convite sai sem o seu clique.
 
 ## 5. Só depois de tudo certo

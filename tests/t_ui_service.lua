@@ -859,7 +859,7 @@ panel.cost:SetText("5g abc") eq(NS.Trade.State().expense, nil, "texto torto nao 
 press(panel, panel.expense) eq(NS.Trade.State().expense, nil, "desligada: nada")
 press(panel, panel.who) ok(called("Orders.Select", "ana maria"), "nome escolhe o cliente")
 -- essencia: 3 menores viram 1 maior, no suporte seguro do Convert
-eq(EncantadorConvert1 and EncantadorConvert1:IsVisible(), true, "botao de converter") eq(EncantadorConvert1:GetAttribute("item"), "item:" .. LESSER, "da essencia menor")
+eq(EncantadorConvert11 and EncantadorConvert11:IsVisible(), true, "botao de converter") eq(EncantadorConvert11:GetAttribute("item"), "item:" .. LESSER, "da essencia menor")
 bar.search._text = "health" bar.search:GetScript("OnTextChanged")(bar.search, true) T.advance(0.3) tick() eq(#bar.list:GetItems(), 1, "busca na barra")
 bar.search:SetText("") bar.search:GetScript("OnTextChanged")(bar.search, true) T.advance(0.3) tick()
 layout(bar, "barra com peca") layout(panel, "painel com pedido")

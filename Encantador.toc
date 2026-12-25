@@ -71,3 +71,4 @@ UI\Options.lua
 UI\Minimap.lua
 UI\GoldHour.lua
 UI\News.lua
+Commands.lua

@@ -55,7 +55,15 @@ do
     local t = NS.DB().people.ignored["ana maria"].t T.advance(5)
     P.SetIgnoredText(P.IgnoredText() .. ", " .. string.rep("á", 60)) eq(NS.DB().people.ignored["ana maria"].t, t, "mantem a data")
     for _, r in ipairs(P.IgnoredList()) do ok(#r.name <= 48, "nome cortado em 48") end
-    eq(P.SetIgnoredText(""), 0, "esvazia") eq(P.SetIgnoredText(T.SECRET), 0, "secreto") eq(#P.IgnoredList(), 0, "vazia")
+    -- caixa vazia ou em branco esvazia a lista permanente; o que nao e texto nao mexe nela
+    for _, blank in ipairs({ "", "   ", "\n \r\n", " , ; " }) do
+        P.SetIgnoredText("Ana Maria, Bob Silva") P.Ignore("Cid Leal", false)
+        for _, bad in ipairs({ T.SECRET, 5, {}, false }) do eq(P.SetIgnoredText(bad), 2, "diz quantos continuam") end eq(P.SetIgnoredText(nil), 2, "nil tambem")
+        eq(P.IgnoredText(), "Ana Maria, Bob Silva", "nil, secreto ou outro tipo: lista intacta")
+        eq(P.SetIgnoredText(blank), 0, "esvazia") eq(P.IgnoredText(), "", "caixa vazia") eq(next(NS.DB().people.ignored), nil, "nada salvo")
+        eq(P.Ignored("Ana Maria"), false, "ninguem continua ignorado") eq(select(2, P.Ignored("Cid Leal")), "temporario", "o de hoje sai em Perdoar os de hoje")
+    end
+    P.ClearTemp() eq(#P.IgnoredList(), 0, "vazia")
 end
 -- pedido sem trabalho some; ativo fica
 do
@@ -132,4 +140,16 @@ T.advance(1.1) eq(way.now, "antigo", "devolve o do jogador, nao o meu")
 way.now = nil City.Pin() T.advance(1.1) eq(way.now, nil, "nao tinha: limpa")
 way.link = nil eq(City.Pin(), "Orgrimmarr", "sem link: texto") T.advance(1.1) way.can = false eq(City.Pin(), "Orgrimmarr", "mapa nao deixa") way.can = true
 way.fail = true eq(City.Pin(), "Orgrimmarr", "erro do jogo: texto") way.fail = false W.map = nil eq(City.Pin(), "Orgrimmarr", "sem mapa")
+
+-- sou eu, mesmo quando um dos lados so tem o primeiro nome
+function GetUnitName(unit) return W.units[unit] end
+W.units = { player = "Azr Teste" }
+ok(P.IsMe("azr teste-Forever") and P.IsMe("Azr"), "nome inteiro ou so o primeiro") ok(not P.IsMe("Azr Silva") and not P.IsMe("Ana") and not P.IsMe(nil) and not P.IsMe(T.SECRET), "outros nao")
+W.units = { player = "Azr", NPC = "Ana" } ok(P.IsMe("Azr Teste"), "o jogo so da o meu primeiro nome")
+-- nome inteiro aprendido pelo chat, por GUID
+local guids = { player = "G-ME", NPC = "G-ANA" } UnitGUID = function(u) return guids[u] end
+eq(P.UnitFull("NPC"), "Ana", "ainda nao sei") P.Learn("G-ANA", "Ana Maria-Forever") eq(P.UnitFull("NPC"), "Ana Maria-Forever", "aprendido no chat")
+guids.NPC = "G-OUTRA" eq(P.UnitFull("NPC"), "Ana", "outra Ana nao vira ela") guids.NPC = T.SECRET eq(P.UnitFull("NPC"), "Ana", "GUID secreto")
+P.Learn("G-ME", "Azr Teste") eq(P.Me(), "azr", "a chave salva nao muda no meio da sessao") ok(P.IsMe("Azr Teste") and P.IsMe("Azr") and not P.IsMe("Azr Silva"), "com o nome aprendido separa outro Azr")
+P.Learn(nil, "A B") P.Learn("G-X", "Solo") P.Learn(T.SECRET, T.SECRET) for i = 1, 3100 do P.Learn("G" .. i, "Nome Numero") end
 T.done("people e city")

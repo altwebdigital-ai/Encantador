@@ -88,7 +88,7 @@ local function Working()
 end
 
 local function OrderOf(name)
-    local order = Call("Orders", "Get", Key(name)) or Call("Orders", "Find", name)
+    local order = Call("Orders", "Get", Key(name))
     return type(order) == "table" and order or nil
 end
 
@@ -228,10 +228,13 @@ end
 local function Check(name, why)
     local key = Key(name)
     if not key or key == "" or #name > 80 or name:find("[|%c\"]") then return false, NS.T("nome inválido") end
-    if key == Call("People", "Me") then return false, NS.T("é você mesmo") end
+    if key == Call("People", "Me") or Call("People", "IsMe", name) == true then return false, NS.T("é você mesmo") end
     if Group.Has(name) then return false, NS.T("já está no seu grupo") end
     local auto = AUTO[why]
     if auto then
+        -- dois addons convidando a mesma pessoa: com o antigo ligado, so por clique
+        local old = NS.OldAddon()
+        if old then return false, NS.T("%s também está ligado: só por clique", old) end
         if NS.Char().estado.pause then return false, NS.T("convites pausados") end
         if not Working() then return false, NS.T("atendimento desligado agora") end
         if Call("People", "Ignored", name) then return false, NS.T("jogador ignorado") end
@@ -496,7 +499,10 @@ local function FindSent(name)
     local entry = sent[Key(name) or ""]
     if entry then return entry end
     for _, e in pairs(sent) do
-        if Same(e.name, name) and (not entry or e.clock > entry.clock) then entry = e end
+        if Same(e.name, name) then
+            if entry then return nil end        -- dois convidados com este primeiro nome
+            entry = e
+        end
     end
     return entry
 end
@@ -739,7 +745,65 @@ end
 -------------------------------------------------------------------------------
 -- Palavra de convite no sussurro ("inv")
 -------------------------------------------------------------------------------
-local REFUSE = { no = true, ["not"] = true, dont = true, stop = true }
+-- So vale quem PEDE convite: "inv", "inv me pls", "can i get inv", "inv crusader".
+-- "invite sent!", "ty for the inv" e "ill inv you" falam de convite e nao pedem.
+local function WordSet(...)
+    local out = {}
+    for i = 1, select("#", ...) do
+        for w in (select(i, ...)):gmatch("[^ ]+") do out[w] = true end
+    end
+    return out
+end
+-- o que pode acompanhar a palavra de convite num pedido
+local ASK = WordSet("me pls plz please can could may would will you u i get have need want an a the for to and also",
+    "hi hello hey hiya heya yo ok okay k yes yep yeah ya sure ready im now again here asap first next party group grp pt",
+    "ench enchant enchants enchanter enchanting chanter",
+    "da dá dar dame manda mandar pode poderia puedes por favor pf pfv pfvr quero queria quiero preciso necesito de um uma un una o",
+    "ai aí oi ola olá hola opa pra para eu sim agora grupo")
+-- recusa mesmo quando a frase cita um encantamento
+local REFUSE = WordSet("no not dont stop didnt cant cannot wont couldnt sent ty tyvm thanks thank thx tks wrong guild guildie sorry ill",
+    "invited inviting expired declined accept accepted got did done mean who why raid",
+    "nao não obrigado obrigada brigado valeu vlw desculpa errado errada enviado enviei mandei mandado guilda te vou")
+local SUBJECT = WordSet("i eu")
+local MODAL = WordSet("can could will would may might just wanna")
+local OBJECT = WordSet("you u ya your ur te vc voce você him her them")
+
+-- low: minusculo e sem apostrofo. -> true se achou a palavra, e a frase e pedido
+local function AsksInvite(low, text)
+    local found = false
+    for _, word in ipairs(Table(Call("Chat", "Words", "invite"))) do
+        local compiled = Call("Match", "Compile", word, "convite")
+        for _ = 1, compiled and 10 or 0 do
+            local from, to = Call("Match", "Find", low, compiled)
+            if not from then break end
+            found = true
+            low = low:sub(1, from - 1) .. " \1 " .. low:sub(to + 1)
+        end
+    end
+    if not found then return false end
+
+    local words, unknown = {}, false
+    for w in low:gmatch("[%w\1\128-\255]+") do words[#words + 1] = w end
+    local mine = {}
+    for w in (Str(Call("People", "Me")) or ""):gmatch("[^ ]+") do mine[w] = true end
+    for i, w in ipairs(words) do
+        local before, earlier = words[i - 1] or "", words[i - 2] or ""
+        if w == "\1" then
+            if before == "my" or SUBJECT[before] or (MODAL[before] and SUBJECT[earlier]) or OBJECT[words[i + 1] or ""] then
+                return false
+            end
+        elseif REFUSE[w] or w:find("n't$") or (w == "have" and (before == "you" or before == "u")) then
+            return false
+        elseif not (ASK[w] or mine[w] or w:find("^%d+$")) then
+            unknown = true
+        end
+    end
+    if not unknown then return true end
+    -- o resto da frase so pode ser o encantamento pedido
+    local read = Table(Call("Match", "Read", text, { assumeEnchant = true }))
+    return not read.isOffer and (#Table(read.ids) > 0 or #Table(read.maybe) > 0 or #Table(read.unlearned) > 0
+        or next(Table(read.slots)) ~= nil)
+end
 
 -- Group.InviteWord(autor, texto) -> bool: este sussurro pede convite? (nao muda nada)
 function Group.InviteWord(author, text)
@@ -749,17 +813,9 @@ function Group.InviteWord(author, text)
     if text:find("^!") then return false end
     local _, letters = text:gsub("[^\128-\191]", "")
     if letters == 0 or letters > 40 then return false end
-    if NS.Char().estado.pause or not Working() then return false end
+    if NS.OldAddon() or NS.Char().estado.pause or not Working() then return false end
     if Call("People", "Ignored", author) or Group.Has(author) then return false end
-    local low = Lower(text):gsub("\226\128\153", "'")
-    for word in low:gmatch("[%w']+") do
-        if REFUSE[(word:gsub("'", ""))] or word:find("n't$") then return false end
-    end
-    for _, word in ipairs(Table(Call("Chat", "Words", "invite"))) do
-        local compiled = Call("Match", "Compile", word, "convite")
-        if compiled and Call("Match", "Find", low, compiled) then return true end
-    end
-    return false
+    return AsksInvite((Lower(text):gsub("\226\128\153", ""):gsub("'", "")), text)
 end
 
 -- Group.OnInviteWord(autor, texto) -> tratou, pedido. Cria o pedido com o que o
@@ -801,12 +857,15 @@ end
 
 local function Joined(key, name)
     local svc = NS.DB().svc
-    local entry, order, working = FindSent(name), OrderOf(name), Working()
+    local entry, working = FindSent(name), Working()
+    -- o grupo so diz o primeiro nome: vale o nome inteiro de quem eu convidei
+    if entry and not key:find(" ", 1, true) then name = entry.name end
+    local order = OrderOf(name)
     local byAddon = (entry ~= nil and entry.why ~= "manual" and not entry.dead)
         or (order ~= nil and order.invitedBy == "addon")
     if entry then
         entry.joined, entry.answered = true, true
-        sent[entry.key], lastInvite[entry.key] = nil, nil
+        sent[entry.key], lastInvite[entry.key], cleared[entry.key] = nil, nil, NS.Now()
     end
     lastInvite[key], cleared[key] = nil, NS.Now()
     local at = Queued(key)
@@ -989,6 +1048,7 @@ NS.Locale.Add({
     ["é você mesmo"] = "that is you",
     ["já está no seu grupo"] = "already in your group",
     ["convites pausados"] = "invites paused",
+    ["%s também está ligado: só por clique"] = "%s is also running: click only",
     ["atendimento desligado agora"] = "service is off right now",
     ["jogador ignorado"] = "ignored player",
     ["você não é o líder"] = "you are not the leader",

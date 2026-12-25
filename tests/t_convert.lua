@@ -64,7 +64,7 @@ T.bagSize = 16 T.bags = {}
 -------------------------------------------------------------------------------
 -- Botao seguro
 -------------------------------------------------------------------------------
-eq(C.Button(0), nil, "fora da faixa") eq(C.Button(11), nil, "fora da faixa") eq(C.Button("x"), nil, "lixo")
+eq(C.Button(0), nil, "fora da faixa") eq(C.Button(14), nil, "fora da faixa") eq(C.Button("x"), nil, "lixo")
 T.combat = true eq(C.Button(1), nil, "nao cria em combate") T.combat = false
 local b = C.Button(1)
 eq(b, EncantadorConvert1, "nome fixo") eq(b._template, "SecureActionButtonTemplate", "seguro") eq(b:GetParent(), EncantadorConvertHolder, "no suporte solto") eq(EncantadorConvertHolder:GetParent(), UIParent, "suporte preso so a tela") eq(C.Button(1), b, "um so")

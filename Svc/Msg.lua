@@ -97,6 +97,12 @@ Def("book", G_LINKS, {}, "Meu livro", "link da profissão",
     "Here is everything I can enchant: {book}")
 Def("recipe", G_LINKS, { "enchant", "mats" }, "Um encantamento", "um encantamento e os materiais dele",
     "{enchant} takes {mats}.")
+Def("cmdMats", G_LINKS, { "enchant", "mats" }, "Resposta a um comando", "!fiery: o encantamento e os materiais",
+    "{enchant} materials: {mats}")
+Def("cmdPrice", G_LINKS, { "price" }, "Meu preço", "última linha da resposta a um comando, com preço definido",
+    "My price: {price}.")
+Def("cmdFree", G_LINKS, {}, "Sem preço definido", "última linha da resposta a um comando, sem preço",
+    "No fixed price, tips are up to you.")
 Def("cmdHelp", G_LINKS, {}, "Comando !help", "resposta ao !help",
     "Whisper me ! plus an enchant, for example !crusader, and I'll tell you the materials. !book shows my whole list.")
 Def("cmdNone", G_LINKS, {}, "Comando não entendido", "o texto depois do ! não foi reconhecido",
@@ -202,7 +208,7 @@ end
 
 local function KeyOf(name)
     return Str(Ask("People", "Key", name))
-        or strtrim((NS.ShortName(name) or name):gsub("%s+", " ")):lower()
+        or strtrim(((NS.ShortName(name) or name):gsub("%s+", " "))):lower()
 end
 
 local function Same(a, b)
@@ -376,16 +382,16 @@ local function ListLabel(line, mask)
 end
 
 -- msg.onePerLine: cabecalho e um item por linha. nil = nao tem lista no texto.
-local function PerLine(text)
+local function PerLine(text, always)
     local mask = Mask(text)
     local commas = {}
     for p in mask:gmatch("(), ") do
         if IsListComma(mask, p) then commas[#commas + 1] = p end
     end
-    if #commas == 0 then return nil end
+    if #commas == 0 and not always then return nil end
     local rows, from = {}, 1
     local label
-    for p in mask:sub(1, commas[1]):gmatch("(): ") do label = p end
+    for p in mask:sub(1, commas[1] or #mask):gmatch("(): ") do label = p end
     if label then
         rows[1] = text:sub(1, label)
         from = label + 2
@@ -422,7 +428,7 @@ local function Cut(text, limit, perLine)
     text = strtrim(ShrinkLinks(Clean(text), limit))
     local lines = {}
     if text == "" then return lines end
-    local rows = perLine and PerLine(text)
+    local rows = perLine and PerLine(text, perLine == "sempre")
     if rows then
         for _, row in ipairs(rows) do
             for _, line in ipairs(Cut(row, limit)) do lines[#lines + 1] = line end
@@ -1111,6 +1117,8 @@ end
 -- m = { kind, who, auto, key, build = fn -> linhas, wait = ids }
 local function Submit(m, opts)
     if not m.auto and Locked() then return false, LOCKED end
+    -- com um dos add-ons antigos ligado o cliente receberia tudo em dobro
+    if m.auto and NS.OldAddon() then return false, "addon_antigo" end
     local lines = m.build()
     if #lines == 0 then return false, "sem texto para mandar" end
 
@@ -1287,7 +1295,7 @@ local function Finish(text, prefix, opts, name)
     elseif opts.prefix == false or SaysName(text, name) then
         prefix = nil                -- a frase ja diz com quem falo
     end
-    local lines = Cut((prefix or "") .. text, LIMIT, Opt().onePerLine)
+    local lines = Cut((prefix or "") .. text, LIMIT, opts.perLine and "sempre" or Opt().onePerLine)
     if opts.reply then
         for i, line in ipairs(lines) do lines[i] = line:gsub("^!+%s*", "") end
     end
@@ -1492,6 +1500,9 @@ NS.Locale.Add({
     ["Só parte do pedido"] = "Only part of the request", ["só dá para fazer uma parte do pedido"] = "only part of the request can be done",
     ["Sem materiais"] = "No materials", ["texto usado quando a receita não tem materiais"] = "text used when the recipe has no materials",
     ["Meu livro"] = "My book", ["link da profissão"] = "profession link",
+    ["Resposta a um comando"] = "Answer to a command", ["!fiery: o encantamento e os materiais"] = "!fiery: the enchant and its materials",
+    ["Meu preço"] = "My price", ["última linha da resposta a um comando, com preço definido"] = "last line of the answer to a command, when a price is set",
+    ["Sem preço definido"] = "No price set", ["última linha da resposta a um comando, sem preço"] = "last line of the answer to a command, without a price",
     ["Um encantamento"] = "One enchant", ["um encantamento e os materiais dele"] = "one enchant and its materials",
     ["Comando !help"] = "!help command", ["resposta ao !help"] = "answer to !help",
     ["Comando não entendido"] = "Command not understood",

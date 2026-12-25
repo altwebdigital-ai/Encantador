@@ -68,6 +68,27 @@ T.combat = false T.fire("PLAYER_REGEN_ENABLED") T.advance(2) T.noErrors("depois 
 for _, c in ipairs({ "", "ajuda", "fila", "ah", "avisos", "erros", "layout", "nao-existe" }) do
     NS.RunSlash(c) T.advance(0.3) T.noErrors("/enc " .. c)
 end
+-- a ajuda nao pode anunciar comando que nao existe
+do
+    local src = assert(io.open(base .. "UI/Options.lua", "rb")) local text = src:read("a") src:close()
+    local n = 0
+    for cmd in text:match("local COMMANDS = (%b{})"):gmatch('"/enc (%w+)') do
+        n = n + 1
+        local unknown = #T.printed
+        NS.RunSlash(cmd) T.advance(0.3) T.noErrors("ajuda: /enc " .. cmd)
+        for i = unknown + 1, #T.printed do ok(not tostring(T.printed[i]):find("Comandos:", 1, true), "comando anunciado existe: " .. cmd) end
+        while #T.popups > 0 do T.answer(false) end
+    end
+    ok(n >= 20, "leu a lista de comandos")
+    local db = NS.DB()
+    NS.RunSlash("cidade org") eq(db.svc.town, "org", "cidade pela chave") NS.RunSlash("cidade Undercity") eq(db.svc.town, "uc", "cidade pelo nome")
+    NS.RunSlash("cidade xyz") eq(db.svc.town, "uc", "cidade desconhecida nao muda") NS.RunSlash("cidade off") eq(db.svc.town, "off", "cidade off")
+    NS.RunSlash("ignorar Fulano Chato") ok(NS.People.Ignored("Fulano Chato"), "ignorou") NS.RunSlash("ignorar fulano chato") ok(not NS.People.Ignored("Fulano Chato"), "voltou a ouvir")
+    NS.RunSlash("limparignorados") NS.RunSlash("precos") NS.RunSlash("som teste") T.advance(10)
+    local on = db.sound.on NS.RunSlash("som") eq(db.sound.on, not on, "som") NS.RunSlash("som") eq(db.sound.on, on, "som volta")
+    NS.RunSlash("afk 40") eq(db.sound.afkVolume, 40, "volume afk") if NS.Sound.AfkOn() then NS.RunSlash("afk") end
+    T.noErrors("comandos novos")
+end
 Encantador_CompartmentClick(nil, "LeftButton") Encantador_CompartmentEnter(nil, UIParent) Encantador_CompartmentLeave() T.noErrors("compartimento")
 -- hora passando com tudo aberto
 T.advance(120) T.noErrors("dois minutos parado")

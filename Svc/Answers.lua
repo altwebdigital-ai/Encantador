@@ -24,6 +24,7 @@ local MAYBE_MAX, OTHER_MAX = 4, 6
 
 NS.Defaults("answers", {
     cmds = false, cmdsGroup = false, cmdsOwn = true, commands = {}, seeded = 0,
+    cmdLines = true,            -- cada material numa linha, pra pessoa clicar e comprar
     on = false, whisper = true, party = true, guild = false, whisperReply = true,
     invite = false, addOrder = false, delay = 0, stdPrice = "", prices = {},
     words = { preco = {}, mats = {}, pode = {} },
@@ -64,7 +65,7 @@ local function Lower(s)
 end
 
 local function KeyOf(name)
-    return Str(Ask("People", "Key", name)) or strtrim((NS.ShortName(name) or name):gsub("%s+", " ")):lower()
+    return Str(Ask("People", "Key", name)) or strtrim(((NS.ShortName(name) or name):gsub("%s+", " "))):lower()
 end
 
 local function Working()
@@ -131,7 +132,10 @@ local function Rows()
             local cmd = CleanCommand(r.cmd)
             local key = FACTORY_KEY[r.key] and r.key or nil
             local reply = Str(r.reply)
-            if cmd and cmd:find("^!%S") and (key or (reply and reply ~= "")) then
+            local id = not key and ID(r.id) or nil      -- palavra do jogador para um encantamento
+            if cmd and cmd:find("^!%S") and id then
+                out[#out + 1] = { cmd = cmd, id = id }
+            elseif cmd and cmd:find("^!%S") and (key or (reply and reply ~= "")) then
                 out[#out + 1] = { cmd = cmd, key = key, reply = not key and reply or nil }
             end
         end
@@ -171,12 +175,13 @@ end)
 
 local function ReplyText(row)
     if row.key then return Str(Ask("Msg", "Get", row.key)) or "" end
+    if row.id then return "enchant:" .. row.id end
     return row.reply or ""
 end
 
 function Answers.Commands()
     local out = {}
-    for i, r in ipairs(Rows()) do out[i] = { cmd = r.cmd, reply = ReplyText(r), key = r.key } end
+    for i, r in ipairs(Rows()) do out[i] = { cmd = r.cmd, reply = ReplyText(r), key = r.key, id = r.id } end
     return out
 end
 
@@ -197,6 +202,12 @@ local function Check(rows, at, cmd, reply)
     return cmd, reply
 end
 
+-- "enchant:20034" = responde com os materiais e o preco desse encantamento
+local function Row(cmd, text, key)
+    local id = not key and ID(text:match("^enchant:(%d+)$")) or nil
+    return { cmd = cmd, key = key, id = id, reply = not key and not id and text or nil }
+end
+
 -- i = linha a trocar; nil ou alem do fim = nova.
 function Answers.SetCommand(i, cmd, reply)
     local rows = Rows()
@@ -208,7 +219,7 @@ function Answers.SetCommand(i, cmd, reply)
     local old = rows[at]
     -- resposta de fabrica sem mudar o texto continua seguindo o modelo
     local key = old and old.key and ReplyText(old) == text and old.key or nil
-    rows[at] = { cmd = clean, key = key, reply = not key and text or nil }
+    rows[at] = Row(clean, text, key)
     Save(rows)
     return true
 end
@@ -250,7 +261,7 @@ function Answers.ImportText(text, replace)
                 clean, body = Check(rows, nil, cmd or line, reply)
             end
             if clean then
-                rows[#rows + 1] = { cmd = clean, reply = body }
+                rows[#rows + 1] = Row(clean, body)
                 added = added + 1
             else
                 problems[#problems + 1] = NS.T("linha %d: %s", n, NS.T(body))
@@ -340,6 +351,21 @@ local function SendRow(row, author, medium, opts)
     return true
 end
 
+-- Encantamento, cada material numa linha e, no fim, quanto eu cobro.
+local function SendRecipe(author, medium, vars, opts)
+    opts = opts or {}
+    opts.perLine = Opt().cmdLines
+    local ok, why = Send(author, medium, "cmdMats", vars, opts)
+    if not ok then return ok, why end
+    local price, charge = Answers.Price(vars.enchant)
+    if price and charge then
+        Send(author, medium, "cmdPrice", { price = price }, { auto = opts.auto })
+    else
+        Send(author, medium, "cmdFree", {}, { auto = opts.auto })
+    end
+    return true
+end
+
 local function FindRow(text)
     local cmd = CleanCommand(text)
     if not cmd then return nil end
@@ -386,6 +412,18 @@ local function Alternatives(id)
     local out = {}
     for i = 1, min(OTHER_MAX, #rows) do out[i] = rows[i].id end
     return out
+end
+
+-- Resposta para um encantamento que ja se sabe qual e.
+local function ForEnchant(id)
+    if (Ask("Prof", "Available", id)) == true then
+        local mats = Reagents(id)
+        if #mats == 0 then return "loading", {} end
+        return "recipe", { enchant = id, mats = mats }
+    end
+    local list = Alternatives(id)
+    if #list == 0 then return "qNotLearned", { enchant = id } end
+    return "cmdOther", { enchant = id, list = list }
 end
 
 -- "!mats crusader" -> "crusader"; com link, o texto fica como veio
@@ -453,7 +491,14 @@ function Answers.Command(author, text, medium)
     end
     if Recent(lastReply, who, FLOOR) then return true end
     Mark(lastReply, who)
-    if row then SendRow(row, author, medium) else Send(author, medium, key, vars) end
+    if row and row.id then key, vars = ForEnchant(row.id) end
+    if key == "recipe" then
+        SendRecipe(author, medium, vars)
+    elseif key then
+        Send(author, medium, key, vars)
+    else
+        SendRow(row, author, medium)
+    end
     return true
 end
 
@@ -466,6 +511,11 @@ function Answers.Own(target, text, medium)
     if Ask("Msg", "SentByMe", text) == true then return false end
     local row = FindRow(text)
     if not row then return false end
+    if row.id then
+        local key, vars = ForEnchant(row.id)
+        if key == "recipe" then return SendRecipe(target or NS.Player(), medium, vars, { auto = false }) == true end
+        return Send(target or NS.Player(), medium, key, vars, { auto = false }) == true
+    end
     return SendRow(row, target or NS.Player(), medium, { auto = false }) == true
 end
 
@@ -500,7 +550,7 @@ end
 function Answers.SetPrice(id, text, charge)
     id = ID(id)
     if not id then return false end
-    text = strtrim((Str(text) or ""):gsub("%c+", " ")):sub(1, 60)
+    text = strtrim(((Str(text) or ""):gsub("%c+", " "))):sub(1, 60)
     if text == "" and charge ~= false then
         Opt().prices[id] = nil
     else

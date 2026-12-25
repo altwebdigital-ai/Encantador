@@ -242,6 +242,25 @@ local function Twin(rows, key, copper, t)
     return false
 end
 
+-- O Pro Enchanters so guarda o total por cliente, e nele ja estao os pagamentos que
+-- o Enchanting4Ever anotou um a um: do total entra so a sobra, em qualquer ordem.
+local function PaidInE4E(key)
+    local sum = 0
+    for _, row in ipairs(NS.Ledger.List({ key = key }, 1, 100000)) do
+        if row.kind == "pagamento" and Str(row.src) and row.src:find("^import:e4e:") then sum = sum + (row.orig or row.copper) end
+    end
+    return sum
+end
+
+local function TakeFromPE(key, copper)
+    for _, row in ipairs(NS.Ledger.List({ key = key, kind = "saldo" }, 1, 100000)) do
+        if row.src == "import:pe:" .. key then
+            if row.copper > copper then NS.Ledger.Edit(row.id, row.copper - copper) else NS.Ledger.Remove(row.id) end
+            return
+        end
+    end
+end
+
 local function ApplyPayments(list)
     local Ledger = NS.Ledger
     if not (Ledger and Ledger.Add) then return 0 end
@@ -255,8 +274,15 @@ local function ApplyPayments(list)
     for _, p in ipairs(list) do
         local key = p.name and NS.People and NS.People.Key(p.name) or nil
         if not (p.kind == "pagamento" and p.t and Twin(ours, key, p.copper, p.t)) then
-            local id, why = Ledger.Add(NS.Copy(p))
-            if id and why ~= "repetido" then n = n + 1 end
+            p = NS.Copy(p)
+            local both = key and Ledger.List and Ledger.Edit and Ledger.Remove
+            if both and p.kind == "saldo" and p.src:find("^import:pe:") then p.copper = p.copper - PaidInE4E(key) end
+            local id, why
+            if p.copper > 0 then id, why = Ledger.Add(p) end
+            if id and why ~= "repetido" then
+                n = n + 1
+                if both and p.kind == "pagamento" then TakeFromPE(key, p.copper) end
+            end
         end
     end
     return n

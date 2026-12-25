@@ -326,6 +326,18 @@ T.fire("CHAT_MSG_WHISPER_INFORM", "!help", "Ana Maria")
 eq(L.Own[1][1], "Ana Maria", "sussurro meu: alvo")
 eq(L.Log[1][4], "Ana Maria", "registro do sussurro enviado")
 
+-- cliente que so da o meu primeiro nome, sem GUID
+fresh()
+NS.People.IsMe = function(n) return NS.People.Key(n) == "eu" end
+T.fire("CHAT_MSG_SAY", "lf crusader", "Eu")
+eq(calls("Request"), 0, "primeiro nome sem GUID: sou eu")
+say("CHAT_MSG_SAY", "lf crusader", "Eu")
+eq(calls("Request"), 1, "GUID de outro: nao sou eu")
+local learned2 = {}
+NS.People.Learn = function(g, n) learned2[g] = n end
+say("CHAT_MSG_SAY", "oi", "Ana Maria", 0, "", "Player-1-ANA")
+eq(learned2["Player-1-ANA"], "Ana Maria", "guarda o nome inteiro de quem fala")
+
 -- ignorado
 fresh()
 ignored["Chato Silva"] = true
@@ -463,20 +475,19 @@ eq(NS.Char().estado.mode, "desligado", "sem argumento: proximo")
 NS.RunSlash("atender sempre")
 autoYes = false
 
--- 7. relay: alcance antes de convidar -------------------------------------------
+-- 7. relay: qualquer um forja uma linha repassada; nunca convida sozinho ------------
 fresh()
 autoYes = true
-local cb
-NS.Relay.Reachable = function(_, fn) cb = fn return nil end
-Chat.Process("lf crusader", "Ana Maria", "trade", { relay = true })
+NS.Relay.Reachable = function(_, fn) note("Reachable") if fn then fn(true) end return true end
+v = Chat.Process("lf crusader", "Ana Maria", "trade", { relay = true })
 eq(L.Request[1][1].source, "relay", "fonte relay")
-eq(calls("Invite"), 0, "espera a sonda")
-cb(true) cb(true)
-eq(calls("Invite"), 1, "alcancou: um convite")
+eq(v.wouldInvite, false, "o veredito ja diz que nao")
+ok(orders["ana maria"].inviteReason:find("clique", 1, true), "o cartao diz que precisa do clique")
+T.advance(5)
+eq(calls("Invite") + calls("InviteWord") + calls("Command") + calls("Question") + calls("Mention"), 0, "nada automatico")
 eq(calls("Seen"), 0, "linha do relay nao volta pro relay")
-NS.Relay.Reachable = function() return false end
-Chat.Process("lf agi", "Beto Dias", "trade", { relay = true })
-eq(calls("Invite"), 1, "fora de alcance: sem convite")
+trade("lf crusader", "Ana Maria")
+eq(calls("Invite"), 1, "a propria pessoa falando: vale a regra normal")
 autoYes = false
 
 -- 8. mesma linha, mesmo veredito --------------------------------------------------

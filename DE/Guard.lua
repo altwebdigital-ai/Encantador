@@ -299,8 +299,19 @@ local function CanWear(info)
     local usable = (C_Item and C_Item.IsUsableItem) or IsUsableItem
     if type(usable) ~= "function" then return true end
     local ok, can = pcall(usable, info.link)
-    if not ok or NS.IsSecret(can) then return true end
-    return can and true or false
+    if not ok or NS.IsSecret(can) or can then return true end
+    -- "nao pode" so vale se a pergunta funciona para equipamento neste cliente:
+    -- a que esta vestida tem de responder "pode". Na duvida, protege a peca.
+    for slot = 1, 18 do
+        local got, worn
+        if GetInventoryItemLink then got, worn = pcall(GetInventoryItemLink, "player", slot) end
+        worn = got and Text(worn) or nil
+        if worn then
+            local fine, yes = pcall(usable, worn)
+            if fine and not NS.IsSecret(yes) and yes then return false end
+        end
+    end
+    return true
 end
 
 -- -> "melhor", link vestido (nil = lugar vazio) | "carregando", link | nil

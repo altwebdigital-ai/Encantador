@@ -83,22 +83,30 @@ eq(text, "480 antigo", "25 h e sem outra fonte: antigo") near(age, 25, 0.01, "id
 
 -- auxForever: precisa do link
 local auxLink
-AuxForeverAPI = { GetLatestPrice = function(link) auxLink = link return 490, 3 end }
+local auxDays = 3
+AuxForeverAPI = { GetLatestPrice = function(link) auxLink = link return 490, auxDays end }
 fresh()
 eq(get(11083), "480 antigo", "item nao carregado: aux espera")
 local link = T.item(11083, { name = "Soul Dust", quality = 1 })
 fresh()
+eq(get(11083), "480 antigo", "aux de 3 dias (72 h) nao ganha de leitura de 25 h") eq(auxLink, link, "recebeu o link")
+auxDays = 2 fresh()
 text, age = get(11083)
-eq(text, "490 aux", "aux ganha do antigo") eq(age, 72, "3 dias = 72 h") eq(auxLink, link, "recebeu o link")
+eq(text, "490 aux", "aux novo ganha do antigo") eq(age, 48, "2 dias = 48 h")
 
 auc[11083], aucAge[11083] = 500, 2
 fresh()
 text, age = get(11083)
 eq(text, "500 auctionator", "Auctionator ganha do aux") eq(age, 48, "2 dias = 48 h")
-aucAge[11083] = nil
-fresh()
+aucAge[11083] = nil fresh()
+eq(get(11083), "490 aux", "sem idade: perde de qualquer fonte nova")
+auxDays, seen()[11083][2] = 9, ago(100) fresh()
+eq(get(11083), "480 antigo", "todas velhas: a menos velha") eq(P.Doubt(11083), "velho", "e nao serve pra comprar")
+NS.DB().prices.seen[HORDE][11083] = nil AuxForeverAPI.GetLatestPrice = nil fresh()
 text, age = get(11083)
-eq(age, nil, "sem idade: desconhecida")
+eq(text, "500 auctionator", "so ela: aparece mesmo assim") eq(age, nil, "sem idade: desconhecida") eq(P.Doubt(11083), "velho", "idade desconhecida nao serve pra comprar")
+AuxForeverAPI.GetLatestPrice = function() return 490, auxDays end auxDays = 2 aucAge[11083] = 2
+seen()[11083] = { 480, ago(25) } fresh()
 
 MercadorNS = { Market = market }
 mercador[11083] = { reference = 552, median = 560, minBuyout = 543, stamp = ago(6), salesPerDay = 5659.5, quantity = 9014, stockDays = 1.6 }
@@ -136,6 +144,7 @@ eq(get(11083), "552 mercador", "25 h perde do Mercador")
 
 -- fontes desligadas
 NS.DB().prices.useMercador = false NS.Emit("OPCAO", "prices", "useMercador")
+aucAge[11083] = 0 fresh()
 eq(get(11083), "500 auctionator", "Mercador desligado")
 NS.DB().prices.useAuctionator = false NS.Emit("OPCAO", "prices", "useAuctionator")
 eq(get(11083), "490 aux", "Auctionator desligado")
@@ -218,7 +227,7 @@ eq(calls.mercador, before + 1, "depois de 5 s pergunta de novo")
 signals = {}
 mercador[11083] = nil
 fresh() get(11083)
-auc[11083] = 510
+auc[11083] = 510 aucAge[11083] = 0
 eq(get(11083), "500 auctionator", "ainda na memoria")
 dbUpdate()
 eq(get(11083), "510 auctionator", "banco novo limpa a memoria") eq(signals[1], "varios", "e avisa")
@@ -235,7 +244,7 @@ eq(P.Record(11137, 400), false, "isca de 40% recusada") eq(get(11137), "1000 mer
 eq(P.Record(11137, 600), true, "60% aceita") eq(get(11137), "600 scan", "gravou")
 mercador[11176] = { reference = 1000, stamp = ago(80) }
 eq(P.Record(11176, 400), true, "Mercador de 80 h nao serve de referencia")
-mercador[11176], auc[11176] = { reference = 100, stamp = ago(80) }, 1000
+mercador[11176], auc[11176], aucAge[11176] = { reference = 100, stamp = ago(80) }, 1000, 1
 NS.DB().prices.seen = {} fresh()
 eq(P.Record(11176, 400), false, "referencia do Auctionator")
 NS.DB().prices.baitPct = 30 NS.Emit("OPCAO", "prices")
@@ -334,6 +343,59 @@ T.fire("COMMODITY_SEARCH_RESULTS_UPDATED", nil) T.fire("COMMODITY_SEARCH_RESULTS
 C_AuctionHouse = nil
 T.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 11174) T.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 T.noErrors("captura com lixo nao da erro")
+
+-------------------------------------------------------------------------------
+-- Um anuncio caro sozinho nao vira preco; queda de verdade nao e isca; e o que
+-- serve (ou nao) pra decidir uma compra
+-------------------------------------------------------------------------------
+do
+    local G, kept = 11082, NS.DB().prices.seen
+    local function clean() NS.DB().prices.seen = {} mercador[G], auc[G], aucAge[G] = nil, nil, nil fresh() end
+    local function look(units, price)       -- busca na AH com "units" a venda
+        browse = { { itemKey = { itemID = G }, minPrice = price, totalQuantity = units } }
+        C_AuctionHouse = { GetBrowseResults = function() return browse end }
+        T.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED") fresh()
+    end
+    -- 1. referencia de 40s com 200 a venda; uma unica unidade pedida a 20g
+    clean() mercador[G] = { reference = 4000, median = 4000, minBuyout = 4000, stamp = ago(1), quantity = 200 }
+    look(1, 200000)
+    eq(get(G), "6000 limitado", "no maximo 1,5x a referencia") eq(P.Info(G).listed, 1, "unidades da fonte usada, nao do Mercador") eq(P.Info(G).quantity, 200, "o estoque segue sendo o do Mercador")
+    eq((P.Buy(G)), 200000, "comprar material agora custa isto mesmo") eq(P.SourceText("limitado", 1), "leitura limitada, há 1 h", "nome da fonte")
+    look(1, 5000) eq(get(G), "5000 scan", "ate 1,5x vale a leitura") eq(P.Doubt(G), nil, "referencia independente: serve")
+    mercador[G].stamp = ago(73) fresh() eq(P.Doubt(G), "pouco", "referencia velha nao prova")
+    -- sem referencia
+    clean() look(1, 200000) eq(get(G), "200000 scan", "aparece") eq(P.Doubt(G), "pouco", "mas nao serve pra comprar") eq(P.Info(G).doubt, "pouco", "Info tambem diz")
+    clean() look(4, 5000) eq(P.Doubt(G), "pouco", "4 ainda e pouco") clean() look(5, 5000) eq(P.Doubt(G), nil, "5 serve")
+    clean() P.Record(G, 5000) eq(P.Doubt(G), "pouco", "sem quantidade: vale como poucas") P.Record(G, 5000, T.SECRET) eq(P.Doubt(G), "pouco", "quantidade secreta") P.Record(G, 5000, 30) eq(P.Doubt(G), nil, "mesma leitura, agora com 30")
+    signals = {} P.Record(G, 5000, 2) T.advance(1) eq(signals[1], G, "passou a ter poucas: avisa")
+    seen()[G] = { 5000, NS.Now(), "muitas" } fresh() eq(P.Doubt(G), "pouco", "quantidade salva torta")
+    -- o Auctionator le a mesma busca: pode so repetir o anuncio solitario
+    clean() auc[G], aucAge[G] = 200000, 0 look(1, 200000) eq(P.Doubt(G), "pouco", "repetiu o nosso anuncio: nao prova")
+    seen()[G][2] = ago(30) fresh() eq(get(G), "200000 auctionator", "no dia seguinte vale o dele") eq(P.Doubt(G), "pouco", "e continua sem provar")
+    look(1, 900000) eq(get(G), "300000 limitado", "limita pela referencia do Auctionator tambem")
+    clean() auc[G], aucAge[G] = 5000, 1 fresh() eq(P.Doubt(G), nil, "so o Auctionator, de ontem: serve")
+    -- mercadoria: conta tudo que esta a venda
+    clean() commodity[G] = { { unitPrice = 100, quantity = 2 }, { unitPrice = 200, quantity = 2 } }
+    C_AuctionHouse = { GetNumCommoditySearchResults = function(id) return #(commodity[id] or {}) end, GetCommoditySearchResultInfo = function(id, i) return commodity[id][i] end }
+    T.fire("COMMODITY_SEARCH_RESULTS_UPDATED", G) fresh() eq(P.Doubt(G), "pouco", "4 unidades") commodity[G][3] = { unitPrice = 100, quantity = 60 } T.fire("COMMODITY_SEARCH_RESULTS_UPDATED", G) fresh() eq(P.Info(G).listed, 64, "64 unidades") eq(P.Doubt(G), nil, "serve")
+
+    -- 2. o preco caiu de verdade
+    clean() auc[G], aucAge[G] = 100000, 30 look(300, 40000)
+    eq(get(G), "40000 scan", "referencia de 30 dias nao recusa a leitura de agora") eq(P.Doubt(G), nil, "300 a venda: serve") clean() auc[G], aucAge[G] = 100000, 30 look(10, 40000) eq(get(G), "40000 scan", "nem com 10 a venda")
+    clean() auc[G], aucAge[G] = 100000, nil look(300, 40000) eq(get(G), "40000 scan", "nem a de idade desconhecida")
+    clean() mercador[G] = { reference = 100000, stamp = ago(6), quantity = 900 } look(300, 40000) eq(get(G), "40000 scan", "referencia nova, mas ha 300 por esse preco: caiu")
+    clean() mercador[G] = { reference = 100000, stamp = ago(6), quantity = 900 } look(19, 40000) eq(get(G), "100000 mercador", "poucas e barato: isca")
+    clean() mercador[G] = { reference = 100000, stamp = ago(6), quantity = 900 } look(300, 9999) eq(get(G), "100000 mercador", "mais de 90% abaixo e isca, com quantas for")
+    -- velho nao decide compra
+    clean() mercador[G] = { reference = 4000, stamp = ago(71) } fresh() eq(P.Doubt(G), nil, "71 h serve") mercador[G].stamp = ago(73) fresh() eq(P.Doubt(G), "velho", "73 h nao") eq((P.Get(G)), 4000, "mas aparece")
+    auc[G], aucAge[G] = 3000, 1 fresh() eq(get(G), "3000 auctionator", "fonte nova ganha da velha") eq(P.Doubt(G), nil, "e serve")
+    clean() look(300, 5000) seen()[G][2] = ago(30) fresh() eq(get(G), "5000 antigo", "leitura de 30 h com 300") eq(P.Doubt(G), nil, "serve") seen()[G][2] = ago(80) fresh() eq(P.Doubt(G), "velho", "80 h nao")
+    P.SetManual(G, 7) eq(P.Doubt(G), nil, "o que o jogador digitou vale sempre") P.SetManual(G, nil)
+    -- convertido herda a duvida do par; vendedor nao prova preco de venda
+    clean() look(1, 9000) eq((P.Converted(10998)), 3000, "convertido") eq(P.Doubt(10998), "pouco", "herda a duvida") eq(P.Doubt(5555), nil, "sem preco nenhum") eq(P.Doubt(T.SECRET), nil, "secreto") eq(P.Doubt(nil), nil, "nil")
+    clean() aucVendor[G] = 500 fresh() eq(get(G), "500 vendedor", "so o vendedor") eq(P.Doubt(G), "pouco", "o preco do NPC nao prova venda") aucVendor[G] = nil
+    clean() NS.DB().prices.seen = kept fresh() C_AuctionHouse = nil T.noErrors("preco pra comprar")
+end
 
 -------------------------------------------------------------------------------
 -- Convertido, custo, textos, status

@@ -99,8 +99,8 @@ eq((A.ImportText(nil)), 0, "nil") A.ImportText("!help,x", true) A.ResetCommands(
 -- comando por sussurro ------------------------------------------------------
 reset() eq(A.Command("Ana Maria", "!crusader", "whisper"), false, "desligado de fabrica") eq(#T.sent, 0, "nada mandado")
 o().cmds = true
-eq(A.Command("Ana Maria", "  !Crusader mats please", "whisper"), true, "comando") eq(last().target, "Ana Maria", "sussurra de volta") ok(last().text:find("[Enchant Weapon - Crusader]|h|r takes 10x", 1, true), "receita com materiais")
-eq(A.Command("Ana Maria", "!help", "whisper"), true, "em 4 s: engolido") eq(#T.sent, 1, "sem resposta") T.advance(5)
+eq(A.Command("Ana Maria", "  !Crusader mats please", "whisper"), true, "comando") eq(last().target, "Ana Maria", "sussurra de volta") T.advance(8) ok(T.sent[1].text:find("[Enchant Weapon - Crusader]|h|r materials:", 1, true), "titulo: " .. T.sent[1].text) ok(T.sent[2].text:find("10x", 1, true), "material") eq(last().text, M.Get("cmdFree"), "sem preco") A.Command("Ana Maria", "!crusader", "whisper") T.advance(3) local sentNow = #T.sent
+eq(A.Command("Ana Maria", "!help", "whisper"), true, "em 4 s: engolido") eq(#T.sent, sentNow, "sem resposta") T.advance(5)
 A.Command("Ana Maria", "!HELP", "whisper") eq(last().text, M.Get("cmdHelp"), "help") T.advance(5)
 A.Command("Ana Maria", "!mats", "whisper") eq(last().text, M.Get("cmdHelp"), "so palavra opcional = help") reset()
 A.Command("Ana Maria", "!banana", "whisper") eq(last().text, "I couldn't find that enchant.", "nao entendi (sem livro salvo)") reset()
@@ -108,7 +108,7 @@ A.Command("Ana Maria", "!agi", "whisper") ok(last().text:find("Which one do you 
 A.Command("Ana Maria", "!greater agi gloves", "whisper") ok(last().text:find("I don't have", 1, true), "nao tenho, mas...")
 local a, s = last().text:find("- Agility]", 1, true), last().text:find("- Strength]", 1, true) ok(a and s and a < s, "mesmo atributo primeiro, mesmo com valor menor") reset()
 A.Command("Ana Maria", "!ring stats", "whisper") ok(last().text:find("I haven't learned", 1, true), "sem parecido") reset()
-A.Command("Ana Maria", "!|cff71d5ff|Henchant:2|h[Fiery]|h|r", "whisper") ok(last().text:find("Fiery Weapon] ", 1, true) or last().text:find("Fiery Weapon]|h|r takes", 1, true), "link no comando") reset()
+A.Command("Ana Maria", "!|cff71d5ff|Henchant:2|h[Fiery]|h|r", "whisper") ok(T.sent[1].text:find("Fiery Weapon]", 1, true) and T.sent[1].text:find("materials:", 1, true), "link no comando") reset()
 eq(A.Command("Ana Maria", "!!!", "whisper"), false, "grito") eq(A.Command("Ana Maria", "wow !help", "whisper"), false, "! no meio") eq(A.Command("Azr Teste", "!help", "whisper"), false, "eu mesmo")
 ignored["ana maria"] = true eq(A.Command("Ana Maria", "!help", "whisper"), true, "ignorado: engole") ignored = {} working = false eq(A.Command("Ana Maria", "!help", "whisper"), false, "parado") working = true eq(#T.sent, 0, "nada mandado")
 eq(A.Command(T.SECRET, "!help", "whisper"), false, "autor secreto") eq(A.Command("Ana", T.SECRET, "whisper"), false, "texto secreto") eq(A.Command("Ana", "!help", "channel"), false, "canal nunca")

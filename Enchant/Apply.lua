@@ -934,7 +934,8 @@ function Apply.OnTrade(id)
         Changed("troca")
         return No(NS.T("abra a janela de Encantamento e clique de novo"))
     end
-    if pending == p and Ask(SpellIsTargeting) == true and not ClickSeven() then
+    -- clica sempre: SpellIsTargeting pode demorar a dizer que a magia esta na mao
+    if pending == p and not ClickSeven() then
         -- o feitico ficou na mao: se o jogador clicar na peca, o Trade conta pelo evento
         if pending == p then pending = nil end
         Changed("troca")

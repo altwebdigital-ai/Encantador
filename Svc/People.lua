@@ -58,8 +58,27 @@ function People.First(name)
     return People.Display(name):match("^[^ ]+") or "?"
 end
 
--- Nome completo da unidade ("Ana Maria-Reino" quando e de outro reino).
-function People.UnitFull(unit)
+-- O chat traz o nome inteiro e o GUID; a unidade pode trazer so o primeiro nome.
+-- Quem ja falou por perto e reconhecido pelo GUID, sem adivinhar.
+local learned, learnedCount = {}, 0
+function People.Learn(guid, name)
+    guid, name = Text(guid), Text(name)
+    if not guid or guid == "" or not name or not (Bare(name) or ""):find(" ", 1, true) then return end
+    if not learned[guid] then
+        if learnedCount >= 3000 then learned, learnedCount = {}, 0 end
+        learnedCount = learnedCount + 1
+    end
+    learned[guid] = name
+end
+
+local function LearnedName(unit)
+    if type(UnitGUID) ~= "function" then return nil end
+    local ok, guid = pcall(UnitGUID, unit)
+    guid = ok and Text(guid) or nil
+    return guid and learned[guid] or nil
+end
+
+local function ReadUnit(unit)
     if type(unit) ~= "string" then return nil end
     local name
     if type(GetUnitName) == "function" then
@@ -77,6 +96,13 @@ function People.UnitFull(unit)
     return name
 end
 
+-- Nome completo da unidade ("Ana Maria-Reino" quando e de outro reino).
+function People.UnitFull(unit)
+    local name = ReadUnit(unit)
+    if name and not (Bare(name) or ""):find(" ", 1, true) then return LearnedName(unit) or name end
+    return name
+end
+
 -- Iguais, ou um deles so tem o primeiro nome (UnitName nao traz o sobrenome).
 function People.Same(a, b)
     a, b = People.Key(a), People.Key(b)
@@ -86,8 +112,17 @@ function People.Same(a, b)
     return (oneA and b:match("^[^ ]+") == a) or (oneB and a:match("^[^ ]+") == b) or false
 end
 
+-- A chave vai pros dados salvos: e sempre a que o jogo da, nunca a aprendida.
 function People.Me()
-    return People.Key(People.UnitFull("player") or NS.Player())
+    return People.Key(ReadUnit("player") or NS.Player())
+end
+
+-- Sou eu? Se um dos lados so tem o primeiro nome, ele basta.
+function People.IsMe(name)
+    local key = People.Key(name)
+    if not key then return false end
+    if key == People.Me() then return true end
+    return People.Same(key, LearnedName("player") or People.Me())
 end
 
 -------------------------------------------------------------------------------
@@ -215,11 +250,14 @@ function People.IgnoredText()
 end
 
 -- Troca a lista permanente inteira pelo que esta na caixa (virgula, ; ou linha).
--- -> quantos ficaram
+-- Vazia ou em branco esvazia; o que nao e texto nao mexe. -> quantos ficaram
 function People.SetIgnoredText(text)
     text = Text(text)
-    if not text then return 0 end
     local db, new, n, me = DB(), {}, 0, People.Me()
+    if not text then
+        for _ in pairs(db.ignored) do n = n + 1 end
+        return n
+    end
     for piece in text:gmatch("[^,;\r\n]+") do
         local key = People.Key(Cut(Trim(piece), People.MAX_NAME))
         if key and not new[key] and not People.Same(key, me) then

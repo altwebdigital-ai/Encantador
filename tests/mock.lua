@@ -130,7 +130,12 @@ STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
 -------------------------------------------------------------------------------
 -- Lua do jogo
 -------------------------------------------------------------------------------
-function strtrim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+-- como no jogo: o 2o argumento e o conjunto de letras a tirar das pontas
+function strtrim(s, chars)
+    if s == nil then error("strtrim: texto esperado, veio nil", 2) end
+    local set = chars == nil and "%s" or tostring(chars):gsub("%W", "%%%0")
+    return (tostring(s):gsub("^[" .. set .. "]+", ""):gsub("[" .. set .. "]+$", ""))
+end
 function strsplit(sep, s)
     local out = {}
     for piece in (tostring(s) .. sep):gmatch("(.-)" .. sep:gsub("%p", "%%%0")) do out[#out + 1] = piece end

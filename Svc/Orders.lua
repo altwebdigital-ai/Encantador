@@ -367,7 +367,11 @@ end
 
 function Orders.Get(key) return ByKey(key) end
 
-function Orders.Find(name)
+-- Quem so tem o primeiro nome igual pode ser outra pessoa: nunca liga sozinho.
+function Orders.Find(name) return ByKey(name) end
+
+-- Palpite pra quem vai PERGUNTAR ao jogador: o unico pedido com este primeiro nome.
+function Orders.Maybe(name)
     local o = ByKey(name)
     if o or not Str(name) then return o end
     local hit
@@ -1043,8 +1047,6 @@ function Orders.Ensure(name, source)
     if not key or key == MyKey() then return nil end
     local o = Orders.Find(name)
     if o then
-        -- so tinha o primeiro nome e agora veio inteiro: e o que serve pra sussurrar
-        if key:find(" ", 1, true) and not (Key(o.name) or ""):find(" ", 1, true) then o.name = name end
         o.touchedAt = NS.Now()
         return o
     end
@@ -1178,7 +1180,19 @@ end
 -------------------------------------------------------------------------------
 -- Grupo
 -------------------------------------------------------------------------------
-local function InGroup(o) return Call("Group", "Has", o.name) == true end
+-- Se o grupo so mostra o primeiro nome, ele vale quando um pedido so combina.
+local function InGroup(o)
+    if Call("Group", "Has", o.name) ~= true then return false end
+    local members = Call("Group", "Members")
+    if type(members) ~= "table" or members[Key(o.name)] then return true end
+    for _, x in pairs(Open()) do
+        if x ~= o then
+            local first = (Key(x.name) or ""):match("^[^ ]+")
+            if first and first == (Key(o.name) or ""):match("^[^ ]+") and not members[Key(x.name)] then return false end
+        end
+    end
+    return true
+end
 
 local leaveCheck = false
 local function ReadGroup(confirmed)

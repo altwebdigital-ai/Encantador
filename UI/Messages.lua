@@ -378,7 +378,11 @@ local cmds = { key = "comandos", label = "Comandos !", tip = "O que o addon resp
 local function EditCommand(pane, i, row)
     pane.at = i
     pane.cmd:SetValue(row and row.cmd)
-    pane.reply:SetValue(row and row.reply)
+    local id = row and row.id
+    pane.of:Pick(id)
+    pane.reply:SetValue(row and not id and row.reply or nil)
+    local own = id and List(P.Opt("answers.prices"))[id]
+    pane.cost:SetValue(own and own.charge ~= false and Str(own.text) or nil)
     pane.save:SetLabel(i and "Gravar" or "Adicionar")
 end
 
@@ -402,6 +406,7 @@ function cmds.build(pane)
     local top = P.Dock(pane, "TOP")
     local bar = top:Flow(10)
     pane.checks = { P.CheckCell(bar, "Responder comandos por sussurro", "answers.cmds", "Quem sussurrar !crusader recebe os materiais"),
+        P.CheckCell(bar, "Um material por linha", "answers.cmdLines", "Cada material sai com link numa linha, e o seu preço no fim"),
         P.CheckCell(bar, "Também em grupo e guilda", "answers.cmdsGroup"),
         P.CheckCell(bar, "Também os que eu mandar", "answers.cmdsOwn", "Você sussurra !book para alguém e a resposta vai para a pessoa") }
 
@@ -409,11 +414,25 @@ function cmds.build(pane)
     pane.foot = foot
     local edit = foot:Flow(6)
     pane.cmd = edit:Add(Kit.EditBox(edit, 120, 24, { placeholder = "!comando", maxLetters = 30 }))
-    pane.reply = edit:Add(Kit.EditBox(edit, 420, 24, { placeholder = "Resposta. [12345] vira o link do item.", maxLetters = TEXT_MAX }))
+    pane.of = EnchantBox(edit, 190)
+    pane.cost = edit:Add(Kit.EditBox(edit, 130, 24, { placeholder = "Preço: 5g", maxLetters = 60 }))
+    pane.reply = edit:Add(Kit.EditBox(edit, 250, 24, { placeholder = "ou um texto seu", maxLetters = TEXT_MAX }))
     pane.save = edit:Add(Kit.Button(edit, "Adicionar", nil, 24, function()
-        local good, why = Do("Answers", "SetCommand", pane.at, pane.cmd:GetText(), pane.reply:GetText())
-        if P.Tell(good, why, "Comando gravado") then EditCommand(pane) end
-    end, "Grava este comando", "primary"))
+        local cmd, id, cost = P.Trim(pane.cmd:GetText()), pane.of.id, P.Trim(pane.cost:GetText())
+        if cmd ~= "" and cmd:sub(1, 1) ~= "!" then cmd = "!" .. cmd end
+        if not id and P.Trim(pane.of:GetText()) ~= "" then return P.Tell(false, "escolha um encantamento da lista que aparece ao digitar") end
+        local good, why = Do("Answers", "SetCommand", pane.at, cmd, id and "enchant:" .. id or pane.reply:GetText())
+        if good and id then
+            local own = List(P.Opt("answers.prices"))[id]
+            if cost ~= "" or (own and own.charge ~= false) then Do("Answers", "SetPrice", id, cost, true) end
+        end
+        if not P.Tell(good, why, "Comando gravado") then return end
+        EditCommand(pane)
+        if P.Opt("answers.cmds") ~= true and not pane.asked then        -- uma vez por sessao
+            pane.asked = true
+            NS.Confirm(NS.T("Responder sozinho quando alguém sussurrar os seus comandos?"), function() P.SetOpt("answers.cmds", true) end)
+        end
+    end, "Com encantamento: responde os materiais, um por linha, e o seu preço. Sem ele: responde o seu texto ([12345] vira o link do item).", "primary"))
     pane.new = edit:Add(Kit.Button(edit, "Novo", nil, 24, function() EditCommand(pane) end, "Limpa as caixas para escrever outro"))
 
     local import = P.Dock(foot, nil, 6)
@@ -463,6 +482,12 @@ function cmds.build(pane)
             local c = row.cells
             local n = Num(Do("Msg", "Length", r.reply)) or #r.reply
             c.cmd:SetText(r.cmd)
+            if r.id then
+                local price, charge = Do("Answers", "Price", r.id)
+                c.reply:SetText(NS.T("%s: materiais e %s", Enchant(r.id), price and charge and price or NS.T("sem preço fixo")))
+                c.size:SetText("")
+                return
+            end
             c.reply:SetText(P.Ink(r.reply))
             c.size:SetColor(n > LIMIT and "red" or "dim")
             c.size:SetText(tostring(n))
@@ -474,7 +499,7 @@ end
 function cmds.refresh(pane)
     for _, c in ipairs(pane.checks) do c.widget:Refresh() end
     local rows = {}
-    for i, r in ipairs(List(Do("Answers", "Commands"))) do rows[i] = { i = i, cmd = Str(r.cmd) or "?", reply = Str(r.reply) or "" } end
+    for i, r in ipairs(List(Do("Answers", "Commands"))) do rows[i] = { i = i, cmd = Str(r.cmd) or "?", reply = Str(r.reply) or "", id = r.id } end
     if pane.at and not rows[pane.at] then EditCommand(pane) end
     pane.list:SetItems(rows)
     pane.import.box:Fit()
@@ -1027,7 +1052,7 @@ local function WouldSend(v, text, medium)
             if c.cmd == want then Add({ c.reply }) return out end
         end
         local ids = List(Do("Match", "Resolve", (want:gsub("^!", ""))))
-        if #ids == 1 then Add(Do("Msg", "Preview", "recipe", nil, { enchant = ids[1], mats = List(List(Do("Prof", "Get", ids[1])).reagents) })) end
+        if #ids == 1 then Add(Do("Msg", "Preview", "cmdMats", nil, { enchant = ids[1], mats = List(List(Do("Prof", "Get", ids[1])).reagents) })) end
         return out
     end
     if v.wouldInvite and P.Opt("svc.inviteWhisper") ~= false then
@@ -1144,6 +1169,10 @@ function Page.Card()
 end
 
 NS.Locale.Add({
+    ["ou um texto seu"] = "or your own text", ["Preço: 5g"] = "Price: 5g", ["%s: materiais e %s"] = "%s: materials and %s", ["sem preço fixo"] = "no fixed price",
+    ["Cada material sai com link numa linha, e o seu preço no fim"] = "Each material goes out as a link on its own line, with your price at the end",
+    ["Responder sozinho quando alguém sussurrar os seus comandos?"] = "Answer by itself when someone whispers your commands?",
+    ["Com encantamento: responde os materiais, um por linha, e o seu preço. Sem ele: responde o seu texto ([12345] vira o link do item)."] = "With an enchant: answers the materials, one per line, and your price. Without: answers your text ([12345] becomes the item link).",
     ["Mensagens"] = "Messages", ["Encantamento"] = "Enchant",
     ["cabem mais %d"] = "%d left", ["sai em mais de uma linha (%d letras)"] = "goes out in more than one line (%d letters)", ["passou %d"] = "%d over",
     ["Sussurrar depois do convite"] = "Whisper after the invite", ["Dar boas-vindas no grupo"] = "Welcome them in the group",

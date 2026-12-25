@@ -592,6 +592,8 @@ local function Judge(verdict, text, author, source, all)
     -- 4
     if words.genLinks and text:find("|Htrade:", 1, true) and Refuse(4, "link_de_profissao") then return end
     -- 5
+    -- quem me sussurra o link do meu livro com uma pergunta e cliente
+    if whisper and read.offerBy == "link" and read.hasRequest then read.isOffer = false end
     if read.isOffer and Refuse(5, "oferta") then return end
 
     -- 6
@@ -689,6 +691,10 @@ function Chat.Evaluate(text, author, source, opts)
         return verdict
     end
     Judge(verdict, text, author, source, opts.all == true)
+    -- o nome numa linha repassada pode ser forjado: so com o clique do jogador
+    if opts.relay and verdict.pass then
+        verdict.wouldInvite, verdict.inviteReason = false, NS.T("repassado de outra camada: precisa do seu clique")
+    end
     -- palavra de convite no sussurro: convida mesmo que a leitura recuse
     if source == "chWhisper" and author and not verdict.test and Call("Group", "InviteWord", author, text) then
         if not verdict.pass then verdict.kind = "convite" end
@@ -736,6 +742,7 @@ function Chat.IsMine(text, author, source, guid)
     end
     local me = Call("People", "Me")
     if me and me == Key(author) then return true end
+    if not (guid and guid ~= "") and Call("People", "IsMe", author) == true then return true end
     if source == "party" or source == "raid" then
         return Call("Msg", "SentByMe", text) == true
     end
@@ -778,25 +785,9 @@ local function Announce(name, info)
     Call("Sound", "Play", "pedido")
 end
 
-local function AutoInvite(author, verdict, order, extra)
-    local function Go()
-        local ok, reason = Call("Group", "Invite", author, verdict.kind == "mago" and "mago" or "pedido")
-        if not ok and type(order) == "table" then order.inviteReason = reason end
-    end
-    if not (extra.relay and NS.Relay and NS.Relay.Reachable) then return Go() end
-    -- veio de outra camada: so convida se o jogo alcanca o jogador
-    local done = false
-    local function Answer(reachable)
-        if done then return end
-        done = true
-        if reachable then
-            Go()
-        elseif type(order) == "table" then
-            order.inviteReason = NS.T("jogador fora de alcance")
-        end
-    end
-    local now = Call("Relay", "Reachable", author, Answer)
-    if now ~= nil then Answer(now) end
+local function AutoInvite(author, verdict, order)
+    local ok, reason = Call("Group", "Invite", author, verdict.kind == "mago" and "mago" or "pedido")
+    if not ok and type(order) == "table" then order.inviteReason = reason end
 end
 
 local function Request(text, author, source, verdict, extra)
@@ -811,7 +802,7 @@ local function Request(text, author, source, verdict, extra)
     if extra.test or not verdict.wouldInvite then return end
     -- pedido repetido de quem ja foi convidado nunca convida de novo
     if isRepeat and type(order) == "table" and order.invitedAt then return end
-    AutoInvite(author, verdict, order, extra)
+    AutoInvite(author, verdict, order)
 end
 
 -- Chat.Process(texto, autor, fonte, extra) -> veredito ou nil
@@ -857,9 +848,13 @@ function Chat.Process(text, author, source, extra)
     local verdict, taken
     if not command then
         -- o veredito sai antes do convite por palavra, que mudaria a resposta
-        if public or medium == "whisper" then verdict = Chat.EvaluateLine(extra.lineID, text, author, source) end
+        if extra.relay then
+            verdict = Chat.Evaluate(text, author, source, { relay = true })
+        elseif public or medium == "whisper" then
+            verdict = Chat.EvaluateLine(extra.lineID, text, author, source)
+        end
         -- 5: o pedido ja nasce la dentro, com os encantamentos lidos
-        if medium == "whisper" then
+        if medium == "whisper" and not extra.relay then
             local known = Call("Orders", "Get", Key(author)) ~= nil
             local handled, order = Call("Group", "OnInviteWord", author, text)
             if handled then
@@ -911,6 +906,7 @@ local function OnLine(event, text, author, _, channelName, _, _, zoneChannelID, 
     text, author = Str(text), Str(author)
     if not text or not author then return end
     local source = Chat.EventSource(event, channelName, zoneChannelID, baseName)
+    if Str(guid) then Call("People", "Learn", guid, author) end
     if source then Chat.Process(text, author, source, { lineID = Num(lineID), guid = Str(guid) }) end
 end
 for event in pairs(EVENT_SOURCE) do NS.On(event, OnLine) end
@@ -1009,7 +1005,7 @@ NS.Locale.Add({
     ["%s quer comida ou água"] = "%s wants food or water",
     ["%s procura um encantador"] = "%s is looking for an enchanter",
     ["%s quer %s"] = "%s wants %s",
-    ["jogador fora de alcance"] = "player out of reach",
+    ["repassado de outra camada: precisa do seu clique"] = "relayed from another layer: needs your click",
     ["Use: /enc atender sempre, janela ou desligado."] = "Use: /enc atender sempre, janela or desligado.",
     ["Atendimento: %s."] = "Service: %s.",
     ["modo de atendimento: sempre, janela ou desligado"] = "service mode: sempre, janela or desligado",

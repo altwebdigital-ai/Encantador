@@ -69,7 +69,7 @@ T.item(14344, { name = "Large Brilliant Shard" })
 
 -- modelos ------------------------------------------------------------------
 local keys = M.Keys()
-eq(#keys, 37, "todos os modelos da spec")
+eq(#keys, 40, "todos os modelos da spec")
 local groups, seen = {}, {}
 for _, k in ipairs(keys) do
     groups[k.group] = true

@@ -249,4 +249,26 @@ ok(NS.People.Ignored("Tres Nomes"), "mapa nome=texto")
 ok(NS.Guard.IsNever(6000) and NS.Guard.IsNever(6001), "lista simples de ids")
 ok(not NS.Guard.IsNever(1) and not NS.Guard.IsNever(2), "indice nao vira item")
 
+-- a mesma gorjeta nos dois addons: o total por cliente do Pro Enchanters ja inclui as do Enchanting4Ever
+local function both(first, second, pe)
+    NS.DB().ledger.log = {} NS.DB().import.done = {}
+    ProEnchantersOptions, DisenchanterPlusDB = {}, nil
+    ProEnchantersLog = pe
+    Enchanting4EverDB = { chars = { ["Azr Teste-Forever"] = { gold = { total = 80000, log = {
+        { name = "Ana Maria", copper = 50000, time = NS.Now() - 5000, id = "1" }, { name = "Bia Lu", copper = 30000, time = NS.Now() - 6000, id = "2" } } } } } }
+    local before = NS.Ledger.Total("conta")
+    I.Run(first) T.flush(1) I.Run(second) T.flush(1)
+    local once = NS.Ledger.Total("conta") - before
+    for _, key in ipairs({ first, second }) do I.Run(key) T.answer(true) T.flush(1) end
+    eq(NS.Ledger.Total("conta") - before, once, "de novo: mesmo total")
+    return once
+end
+for _, way in ipairs({ { "e4e", "pe" }, { "pe", "e4e" } }) do
+    local tag = way[1] .. " primeiro: "
+    eq(both(way[1], way[2], { ["Ana Maria"] = { 50000 } }), 80000, tag .. "conta uma vez")
+    eq(both(way[1], way[2], { ["ana maria"] = { 50000, 20000 }, ["Caio Luz"] = { 1000 } }), 101000, tag .. "so a sobra entra")
+    eq(both(way[1], way[2], { ["Ana Maria"] = { 40000 } }), 80000, tag .. "total menor nao vira negativo")
+    eq(both(way[1], way[2], { ["Ana Maria"] = { -500 } }), 79500, tag .. "despesa fica")
+end
+
 T.done("t_import")

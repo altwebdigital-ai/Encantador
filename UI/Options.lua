@@ -487,6 +487,8 @@ do  -- Mensagens -------------------------------------------------------------
     O("check", "answers.invite", "Convidar quem pergunta", "Invite whoever asks", "Manda o convite junto com a resposta.", "Sends the invite along with the answer.", { dep = "answers.on" })
     O("check", "answers.addOrder", "Pôr no pedido", "Add to the order", "O encantamento perguntado entra no pedido dele.", "The enchant they asked about goes into their order.", { dep = "answers.on" })
     O("slider", "answers.delay", "Esperar antes de responder", "Wait before answering", "Uma pausa curta parece mais natural.", "A short pause looks more natural.", { min = 0, max = 10, step = 1, fmt = Seconds("na hora"), dep = "answers.on" })
+    O("check", "answers.cmdLines", "Comandos: um material por linha", "Commands: one material per line", "Quem sussurra !fiery recebe cada material numa linha, fácil de clicar e comprar, e o seu preço no fim.",
+        "Whoever whispers !fiery gets each material on its own line, easy to click and buy, and your price at the end.")
     O("text", "answers.stdPrice", "Preço padrão", "Standard price", "Resposta para encantamento sem preço próprio. Ex.: tips welcome.", "Answer for an enchant without its own price. E.g. tips welcome.", { placeholder = "Ex.: tips welcome", maxLetters = 60 })
     En("Ex.: tips welcome", "E.g. tips welcome")
     S("Anúncio", "Advertisement")

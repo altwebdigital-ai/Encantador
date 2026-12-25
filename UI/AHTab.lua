@@ -104,7 +104,8 @@ end
 
 local function Marks(row)
     local short, long = {}, {}
-    if row.old then
+    local doubt = row.expected and row.expected.doubt
+    if row.old or doubt == "velho" then
         short[#short + 1] = NS.T("preço velho")
         long[#long + 1] = NS.T("Preço velho: o preço dos materiais tem mais de %d h. Leia os preços de novo.", OLD_PRICE_NOTE)
     end
@@ -114,10 +115,14 @@ local function Marks(row)
     end
     local mat = MainMat(row)
     local info = mat and NS.Prices.Info(mat)
-    local units = info and Num(info.quantity)
+    -- unidades a venda na fonte que deu o preco (nao no banco de outro addon)
+    local units = info and Num(info.listed)
     if units and units < FEW_UNITS then
         short[#short + 1] = NS.T("poucos leilões")
         long[#long + 1] = NS.T("Poucos leilões: só %d de %s à venda, o preço pode ser falso.", units, NS.Mats.Name(mat))
+    elseif doubt == "pouco" then
+        short[#short + 1] = NS.T("poucos leilões")
+        long[#long + 1] = NS.T("Poucos leilões: um dos materiais quase não estava à venda, e o preço dele não conta para comprar.")
     end
     return short, long
 end
@@ -182,7 +187,9 @@ local function DrawNumbers(row, item)
     c.name:SetText(NameText(item))
     c.ilvl:SetText((item.ilvl or 0) > 0 and tostring(item.ilvl) or "")
     c.price:SetText(item.price and Kit.Money(item.price) or "-")
-    c.net:SetText(NS.UI.DE.ValueText(item.expected))
+    -- a conta da compra (item.net) deixa de fora material de preco duvidoso
+    local e = item.expected
+    c.net:SetText(e and e.safeComplete and e.doubt and item.net and Kit.Money(item.net) or NS.UI.DE.ValueText(e))
     c.profit:SetText(item.profit and Kit.Signed(item.profit) or "-")
 end
 
@@ -562,7 +569,8 @@ end
 -- Estado vazio
 -------------------------------------------------------------------------------
 local HIDDEN = {
-    { "sem_preco", "%d sem preço de material" }, { "prejuizo", "%d sem o lucro mínimo" }, { "caro", "%d acima do preço máximo" },
+    { "sem_preco", "%d sem preço de material" }, { "preco_velho", "%d com preço de material velho" },
+    { "preco_fraco", "%d com preço de material de poucos leilões" }, { "prejuizo", "%d sem o lucro mínimo" }, { "caro", "%d acima do preço máximo" },
     { "risco", "%d arriscados demais" }, { "carregando", "%d ainda carregando" },
 }
 
@@ -594,6 +602,10 @@ local function EmptyFor(view, hidden, state)
     if NS.Scan.IsRunning() then return state.text, "Parar", function() NS.Scan.Stop() AHTab.Refresh() end end
     if NS.DE.BestCase({ 2, 3, 4 }) <= 0 then
         return "Ainda não sei o preço de nenhum material. Sem isso não dá para dizer o que vale a pena.",
+            "Ler preços dos materiais", ReadMats
+    end
+    if NS.DE.BestCase({ 2, 3, 4 }, true) <= 0 then
+        return "Os preços de material que tenho são velhos ou de poucos leilões. Leia de novo antes de comprar.",
             "Ler preços dos materiais", ReadMats
     end
     if view == "candidatos" then
@@ -1017,6 +1029,12 @@ NS.Locale.Add({
     ["tabela sem fonte"] = "table without source",
     ["Tabela sem fonte: não há dado confirmado do que sai neste nível de item."] = "Table without source: there is no confirmed data for what this item level gives.",
     ["poucos leilões"] = "few auctions",
+    ["Poucos leilões: um dos materiais quase não estava à venda, e o preço dele não conta para comprar."] =
+        "Few auctions: one of the materials was barely for sale, and its price does not count for buying.",
+    ["%d com preço de material velho"] = "%d with an old material price",
+    ["%d com preço de material de poucos leilões"] = "%d with a material price from few auctions",
+    ["Os preços de material que tenho são velhos ou de poucos leilões. Leia de novo antes de comprar."] =
+        "The material prices I have are old or from few auctions. Read them again before buying.",
     ["Poucos leilões: só %d de %s à venda, o preço pode ser falso."] = "Few auctions: only %d of %s for sale, the price may be fake.",
     ["compre até (est.)"] = "buy up to (est.)",
     ["chance de perder dinheiro (est.)"] = "chance of losing money (est.)",

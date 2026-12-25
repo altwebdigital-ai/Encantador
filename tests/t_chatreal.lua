@@ -122,5 +122,55 @@ eq(v.triggers[1] and v.triggers[1].word, "ench", "acerto do gatilho de fabrica c
 eq(v.read.hasRequest, false, "mas nao vira pedido")
 Chat.ResetWords("trigger")
 
+-- anuncio de outro encantador, inclusive de quem usa este addon
+local BOOK = "|cffffd000|Htrade:Player-1-0001:7411:333|h[Enchanting]|h|r"
+check({
+    { "[Enchanting] Chest: Stamina || Weapon: Crusader - whisper me!", "oferta" }, { BOOK .. " Chest: Stamina || Weapon: Crusader - whisper me!", "oferta" },
+    { "[Enchanting] Weapon: Crusader - whisper me!", "oferta" }, { "Weapon: Crusader - whisper me!", "oferta" }, { BOOK, "oferta" },
+    { BOOK .. " pst", "oferta" }, { "LFW " .. BOOK .. " Weapon: Crusader - whisper me!", "oferta" },
+    { "Enchanter available! Whisper me your enchant.", "oferta" }, { "Enchanter available! Whisper me your enchant. " .. BOOK, "oferta" },
+    { "Chest: +7 Stam, 2H Weapon: +15 Agi, Boots: Minor Speed", "oferta" }, { "chest: stamina / boots: minor speed / weapon: crusader pst me", "oferta" },
+    { "Need enchants? Chest: Stamina | Weapon: Crusader | whisper me", "oferta" }, { "anyone need enchants? weapon: crusader, fiery, boots: minor speed", "oferta" },
+    { "if you need an enchant: chest: stamina, weapon: crusader", "oferta" }, { "crusader, fiery, minor speed boots, msg me", "oferta" },
+    { "Off-Hand: Intellect || Shoulder: Stats please whisper me", "oferta" }, { "enchanting! crusader and fiery weapon, whisper me", "oferta" },
+}, "anuncio ")
+-- cliente de verdade com as mesmas palavras
+check({
+    { "wtb +15 agi 2h, pst me", "sim", "7001" }, { "lf enchanter crusader, whisper me", "sim", "7002" }, { "LF enchanter for weapon: crusader", "sim", "7002" },
+    { "wtb enchants chest: stamina, weapon: crusader", "sim" }, { "need chest: stamina and boots: minor speed pls", "sim" },
+    { "can someone do weapon: crusader, boots: minor speed? whisper me", "sim" }, { "i need crusader, whisper me", "sim", "7002" },
+    { "crusader pst", "sim", "7002" }, { "looking for enchanter, msg me", "sim", "" }, { "lf ench crusader, have [Alchemy] too", "sim", "7002" },
+    { "lf ench crusader, can trade |Htrade:Player-1-1:2259:171|h[Alchemy]|h", "sim", "7002" },
+    { "can you do crusader from " .. BOOK .. "?", "sim", "7002", source = "chWhisper" },
+}, "cliente ")
+
 if #wrong > 0 then error("frases erradas:\n" .. table.concat(wrong, "\n")) end
+-- todo texto de anuncio que o proprio addon escreve
+EncantadorCharDB.fav = { list = { [7001] = true, [7002] = true, [7004] = true, [7005] = true } }
+NS = T.load(base, { "Core.lua", "Data/Mats.lua", "Data/Enchants.lua", "Data/Vocab.lua", "Bags.lua", "Prof.lua",
+    "Svc/People.lua", "Svc/City.lua", "Svc/Match.lua", "Svc/Msg.lua", "Svc/Chat.lua", "Svc/Ads.lua" })
+T.fire("PLAYER_ENTERING_WORLD", true, false)
+T.advance(3)
+local made = 0
+for _, favs in ipairs({ { 7002 }, { 7001, 7002, 7004, 7005 }, { 7004, 7005 }, {} }) do
+    NS.Char().fav.list = {}
+    for _, id in ipairs(favs) do NS.Char().fav.list[id] = true end
+    NS.Emit("RECEITAS")
+    T.advance(1)
+    for _, link in ipairs({ false, BOOK }) do
+        NS.Prof.Book = function(n) return n == 1 and link or nil end
+        for _, lfw in ipairs({ false, true }) do
+            for _, gen in ipairs({ true, false }) do
+                local o = NS.Char().ads
+                o.lfw, o.fromFav = lfw, gen
+                local ad = NS.Ads.Text()
+                local got = NS.Chat.Evaluate(ad, "Outro Encantador", "chTrade")
+                eq(got.pass, false, "anuncio nosso lido como cliente: " .. ad)
+                made = made + 1
+            end
+        end
+    end
+end
+eq(made, 32, "todas as combinacoes")
+
 T.done("t_chatreal")

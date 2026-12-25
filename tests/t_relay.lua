@@ -36,6 +36,14 @@ wire(line("Eva Tres", "<L~enchant~20034;1~X> <L~player~Azr~Click> <L~spell~1 2~Y
 wire(line("Eva Quatro", "wtb <i 16204:Illusion Dust> <i 5:[|Hx|h]>")) ok(last().text:find("|Hitem:16204:", 1, true), "item refeito") local _, links = last().text:gsub("|H", "") ok(links <= 2 and not last().text:find("|Hx", 1, true), "nome do item limpo")
 wire(line("Eva Cinco", ("lf ench "):rep(200))) ok(#last().text <= 500, "tamanho com teto")
 
+-- sussurro de addon: qualquer um forja, e nenhum repasse vem assim
+n = #got T.fire("CHAT_MSG_ADDON", "LayerCakeComms", line("Vitima Inocente", "lf enchanter crusader"), "WHISPER", "Trollador") T.fire("CHAT_MSG_ADDON", "LayerCakeComms", line("Vitima Dois", "lf ench"), T.SECRET, "Trollador") eq(#got, n, "sussurro e canal secreto: fora")
+-- o cliente so da o meu primeiro nome
+local full = GetUnitName NS.People = { Key = function(x) return x:lower() end, IsMe = function(x) return x:lower():match("^%S+") == "azr" end } wire(line("Azr Teste", "need fiery boots")) eq(#got, n, "eco do meu anuncio") NS.People = nil GetUnitName = full
+
+-- nome sem o People: o jogo apara as letras do 2o argumento do strtrim (a contagem do gsub ia junto)
+R.Reachable("Zed  Um1") eq(probes[#probes].target, "Zed  Um1", "sonda") T.advance(2) eq(R.Reachable("Zed Um1"), true, "chave inteira") eq(R.Reachable("Zed Um"), nil, "o 1 do fim nao some da chave") T.advance(2) probes = {}
+
 -- repetidas
 T.advance(40) got = {}
 R.Seen("Ana Maria", "LF enchanter for crusader, will tip 5g") wire(line("Ana Maria", "lf enchanter for crusader will tip 5g!")) eq(#got, 0, "ja vi no chat normal")

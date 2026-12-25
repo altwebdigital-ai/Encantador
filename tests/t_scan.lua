@@ -195,13 +195,13 @@ eq(e.value, 330 + 11250 + 633, "fragmento pesa so 3 %") eq(net, 11602, "liquido"
 eq(Scan.MaxPay(HAMMER), 9602, "aqui o lucro minimo de 20s limita")
 -- exemplo da spec: liquido 12000, lucro 1000, retorno 20 -> 10000
 local realExpected = DE.Expected
-DE.Expected = function() return { net = 12000, value = 12632, complete = true, yields = {} } end
+DE.Expected = function() return { net = 12000, value = 12632, complete = true, safe = 12000, safeComplete = true, yields = {} } end
 opt.minProfit = 1000
 eq(Scan.MaxPay(HAMMER), 10000, "compre ate = 10000")
 opt.minProfit = 5000 eq(Scan.MaxPay(HAMMER), 7000, "lucro minimo limita")
 opt.maxPrice = 6000 eq(Scan.MaxPay(HAMMER), 6000, "preco maximo limita")
 opt.minProfit, opt.maxPrice = 20000, 0 eq(Scan.MaxPay(HAMMER), nil, "nunca paga: nil")
-DE.Expected = function() return { net = 12000, value = 12632, complete = false, yields = {} } end
+DE.Expected = function() return { net = 12000, value = 12632, complete = false, safe = 12000, safeComplete = false, yields = {} } end
 opt.minProfit = 0 eq(Scan.MaxPay(HAMMER), nil, "valor parcial: sem compre ate")
 DE.Expected = realExpected
 opt.minProfit = 2000
@@ -509,43 +509,53 @@ opt.budget = 6000 + 3000 + 3049 eq(Scan.Buy(), false, "a compra duvidosa conta n
 T.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 103) T.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 103) eq(#Scan.Pending(), 3, "confirmacao atrasada e anotada, uma vez") eq(Scan.Spent(), 9000, "gasto") bow.quantity = 50
 -- ouro mudou por outro motivo: nao inventa
 eq(bid(105), true, "compra") T.money = T.money - 777 T.advance(13) ok(says("correio"), "valor diferente: sem confirmacao") eq(#Scan.Pending(), 3, "nao anota")
--- erro da AH
-eq(bid(106), true, "compra") T.fire("AUCTION_HOUSE_SHOW_ERROR", 3) eq(mode(), "parado", "erro libera") ok(says("nada foi comprado"), "recusada")
+-- erro ou pedido jogado fora com um lance no ar: pode ser de outra busca, entao espera
+bids = #A.bids
+eq(bid(106), true, "compra") T.fire("AUCTION_HOUSE_SHOW_ERROR", 3) eq(mode(), "comprando", "erro nao libera") ok(says("esperando para saber"), "explica") ok(not says("recusou"), "nunca diz que recusou sem saber")
+eq(Scan.Buy(), false, "nao compra outro no meio") eq(Scan.Inspect(bow), false, "nem confere") T.advance(13) eq(mode(), "parado", "12 s: libera") ok(says("sem confirmação"), "vira duvida") eq(#A.bids, bids + 1, "um lance so")
 eq(bid(107), true, "compra") T.money = T.money - 3000 T.fire("AUCTION_HOUSE_SHOW_ERROR", 3) eq(#Scan.Pending(), 4, "erro com o ouro descontado: comprado")
-eq(bid(108), true, "compra") T.fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED") ok(says("nada foi comprado"), "pedido jogado fora")
+eq(bid(108), true, "compra") T.fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED") eq(mode(), "comprando", "pedido jogado fora: segue esperando")
+T.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 108) eq(#Scan.Pending(), 5, "e a confirmacao vale") eq(mode(), "parado", "acabou") bow.quantity = 50
+-- a sequencia da revisao: aviso alheio, segundo lance, orcamento de 30s. O segundo nao passa.
+local spentNow = Scan.Spent()
+A.offers[BOW] = { offer(150, 3000, bowLink), offer(151, 3000, bowLink) } inspect(bow) eq(Scan.Quote().auctionID, 150, "o primeiro") eq(Scan.Buy(), true, "compra") bids = #A.bids
+T.fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED") A.offers[BOW] = { offer(151, 3000, bowLink) } eq(Scan.Inspect(bow), false, "ainda esperando") T.advance(13)
+inspect(bow) eq(Scan.Quote().auctionID, 151, "outro leilao pode ser conferido") opt.budget = spentNow + 9000 + 2999 eq(Scan.Buy(), false, "mas o lance em duvida conta (com os dois de antes, 9000)") eq(#A.bids, bids, "nenhum lance") ok(says("orçamento"), "explica") opt.budget = 0
+T.money = T.money - 3000 T.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 150) eq(Scan.Spent(), spentNow + 3000, "confirmada depois: gasto certo") eq(#Scan.Pending(), 6, "anotada") bow.quantity = 50
 T.advance(3)
 -- PlaceBid com erro
 A.fail.bid = true eq(bid(109), false, "o jogo recusou") eq(mode(), "parado", "parado") A.fail.bid = nil
 A.offers[BOW] = { offer(109, 3000, bowLink) } inspect(bow) eq(Scan.Quote(), nil, "nao oferece aquele de novo")
 -- resposta dentro da propria chamada
 A.onBid = function(id, price) T.money = T.money - price T.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", id) end
-eq(bid(110), true, "confirmacao imediata") eq(#Scan.Pending(), 5, "anotada uma vez") A.onBid = nil bow.quantity = 50
+eq(bid(110), true, "confirmacao imediata") eq(#Scan.Pending(), 7, "anotada uma vez") A.onBid = nil bow.quantity = 50
 -- clique duplo dentro da chamada
 A.onBid = function() eq(Scan.Buy(), false, "clique dentro do clique") end
 bids = #A.bids eq(bid(111), true, "compra") eq(#A.bids, bids + 1, "um lance so") A.onBid = nil
 -- AH fechada no meio
 closeAH() eq(mode(), "parado", "fechou") ok(says("correio"), "sem confirmacao") eq(Scan.Buy(), false, "fechada nao compra")
-openAH() eq(bid(112), true, "compra") T.money = T.money - 3000 closeAH() eq(#Scan.Pending(), 6, "fechou com o ouro descontado: comprado") openAH()
+openAH() eq(bid(112), true, "compra") T.money = T.money - 3000 closeAH() eq(#Scan.Pending(), 8, "fechou com o ouro descontado: comprado") openAH()
 -- combate no meio da compra: a compra segue esperando
 eq(bid(113), true, "compra") T.fire("PLAYER_REGEN_DISABLED") eq(mode(), "comprando", "combate nao perde a compra")
-T.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 113) eq(#Scan.Pending(), 7, "anotada")
-eq(Scan.Totals().pending, 7, "totais: por desencantar")
+T.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 113) eq(#Scan.Pending(), 9, "anotada")
+eq(Scan.Totals().pending, 9, "totais: por desencantar")
 NS.Queue = { Totals = function(range) return { profit = range == "tudo" and 4242 or 0 } end }
 eq(Scan.Totals().profit, 4242, "lucro real vem da fila") NS.Queue = nil
-eq(#Scan.Rows("comprados"), 7, "pagina comprados") eq(Scan.Rows("comprados")[1].purchase.auctionID, 113, "mais nova primeiro")
+eq(#Scan.Rows("comprados"), 9, "pagina comprados") eq(Scan.Rows("comprados")[1].purchase.auctionID, 113, "mais nova primeiro")
 T.noErrors("comprar")
 
 -------------------------------------------------------------------------------
 -- Qual peca foi comprada aqui
 -------------------------------------------------------------------------------
 opt.bought = {}
-local function purchase(t) t.t = t.t or NS.Now() t.char = t.char or "Player-1-0001" table.insert(opt.bought, t) return t end
+-- entrega pelo correio: a caixa abre, as bolsas mudam, a caixa fecha
+local function mail(fn) T.fire("MAIL_SHOW") fn() T.fire("BAG_UPDATE_DELAYED") T.advance(0.2) T.fire("MAIL_CLOSED") T.advance(4) end
 local function entry(slot) return NS.Bags.Slot(0, slot) end
 opt.bought = { { t = 1, id = BOW, cost = 10, had = { "G-velho" }, link = bowLink, ilvl = 27, char = "Player-1-0001" },
     { t = 2, id = BOW, cost = 20, had = { "G-velho" }, link = bowLink, ilvl = 27, char = "Player-1-0001" } }
 opt.bought[1].t, opt.bought[2].t = NS.Now() - 20, NS.Now() - 10
 eq(Scan.Bought(entry(1)), nil, "o arco velho nao vira 'comprado'")
-put(2, BOW, "G-novo1") put(3, BOW, "G-novo2") put(4, BOW, "G-novo3")
+mail(function() put(2, BOW, "G-novo1") put(3, BOW, "G-novo2") put(4, BOW, "G-novo3") end)
 eq(Scan.Bought(entry(2)), 10, "a mais velha primeiro") eq(Scan.Bought(entry(2)), 10, "a mesma peca, a mesma compra")
 eq(Scan.Bought(entry(3)), 20, "a segunda") eq(Scan.Bought(entry(4)), nil, "acabaram as compras")
 eq(Scan.Bought(nil), nil, "sem peca") eq(Scan.Bought({ id = T.SECRET }), nil, "id secreto")
@@ -558,12 +568,12 @@ table.insert(opt.bought, { t = NS.Now(), id = BOW, cost = 30, had = {}, link = b
 eq(Scan.Bought(entry(3)), nil, "a guardada continua guardada")
 -- sufixo e nivel do link
 opt.bought = { { t = NS.Now(), id = CHEST, cost = 90, had = {}, link = lowLink, ilvl = 12, char = "Player-1-0001" } }
-put(5, CHEST, "G-peito") eq(Scan.Bought(entry(5)), nil, "outro sufixo: nao e a comprada")
-put(6, CHEST, "G-urso", lowLink) eq(Scan.Bought(entry(6)), 90, "o do Urso e")
+mail(function() put(5, CHEST, "G-peito") end) eq(Scan.Bought(entry(5)), nil, "outro sufixo: nao e a comprada")
+mail(function() put(6, CHEST, "G-urso", lowLink) end) eq(Scan.Bought(entry(6)), 90, "o do Urso e")
 -- sem guid: pela contagem
 guidOn = false
 opt.bought = { { t = NS.Now(), id = BOW, cost = 40, had = {}, hadN = 3, link = bowLink, ilvl = 27, char = "Player-1-0001" } }
-T.fire("BAG_UPDATE_DELAYED") T.advance(0.2)
+T.put(0, 4, nil) T.fire("BAG_UPDATE_DELAYED") T.advance(0.2) mail(function() put(4, BOW, "x") end)
 eq(Scan.Bought(entry(1)), nil, "sem guid: velho") eq(Scan.Bought(entry(3)), nil, "sem guid: velho") eq(Scan.Bought(entry(4)), 40, "sem guid: so uma, a ultima")
 eq(Scan.Consumed({ id = BOW, link = bowLink }), nil, "sem guid e sem marca: nao gasta") eq(Scan.Consumed({ id = BOW, link = bowLink, bought = 40 }), 40, "com marca: gasta")
 guidOn = true
@@ -591,7 +601,7 @@ local alt = login("Banco Teste", {
 eq(alt.Scan.Bought({ id = BOW, guid = "ALT-velho", link = bowLink, bag = 0, slot = 1 }), nil, "antes de olhar as bolsas: nao marca")
 T.fire("PLAYER_ENTERING_WORLD", true, false) T.advance(0.5)
 eq(alt.Scan.Bought(alt.Bags.Slot(0, 1)), nil, "o que ele ja tinha nao e compra")
-T.put(0, 2, BOW) T.bags[0][2].guid = "ALT-novo" T.fire("BAG_UPDATE_DELAYED") T.advance(0.2)
+mail(function() T.put(0, 2, BOW) T.bags[0][2].guid = "ALT-novo" end)
 eq(alt.Scan.Bought(alt.Bags.Slot(0, 2)), 50, "o que chegou depois e")
 eq(#EncantadorDB.ah.bought, 2, "30 dias: sairam a perdida e a gasta velha")
 local told = false
@@ -785,23 +795,87 @@ eq(table.concat(bought5.had, ","), "V-bolsa,V-vestido", "ja havia: bolsas e vest
 worn[18] = nil bag(2, "V-vestido") bags() eq(costAt(2), nil, "a que estava vestida nao vira comprada") eq(costAt(1), nil, "nem a da bolsa")
 -- vinculada nunca
 bag(3, "V-novo", true) bags() eq(costAt(3), nil, "vinculada nao e comprada") eq(fifth.Scan.Bought({ id = BOW, guid = "V-x", link = bowLink, bound = T.SECRET }), nil, "vinculo secreto: na duvida, nao")
-bag(3, "V-novo2") bags() eq(costAt(3), 3000, "solta e nova: e a comprada") bag(3, "V-novo2", true) eq(costAt(3), nil, "vinculou depois: deixou de ser")
+bag(3) bags() mail(function() bag(3, "V-novo2") end) eq(costAt(3), 3000, "solta e nova: e a comprada") bag(3, "V-novo2", true) eq(costAt(3), nil, "vinculou depois: deixou de ser")
 -- sem guid: a vestida entra na conta das velhas, a vinculada nao recebe a marca
 guidOn = false fresh() worn[18] = { id = BOW, link = bowLink } bag(1, "x") bags() eq(buyBow(401).hadN, 2, "sem guid: duas velhas")
 worn[18] = nil bag(2, "x") bags() eq(costAt(1), nil, "sem guid: velha") eq(costAt(2), nil, "sem guid: a que estava vestida")
-bag(3, "x") bag(4, "x", true) bags() eq(costAt(4), nil, "sem guid: vinculada") eq(costAt(3), 3000, "sem guid: a ultima solta e a comprada") guidOn = true
+mail(function() bag(3, "x") bag(4, "x", true) end) eq(costAt(4), nil, "sem guid: vinculada") eq(costAt(3), 3000, "sem guid: a ultima solta e a comprada") guidOn = true
 -- saque ou troca entre a compra e o correio
 fresh() bags() buyBow(402)
-eq(fifth.DB().ah.mailSeen, false, "nunca viu o correio") T.fire("MAIL_SHOW") T.fire("MAIL_CLOSED") eq(fifth.DB().ah.mailSeen, true, "agora sabe que o jogo avisa") T.advance(11)
 bag(1, "M-saque") eq(costAt(1), nil, "antes mesmo de a bolsa avisar") bags() eq(costAt(1), nil, "de saque: nao e a comprada") eq(#fifth.Scan.Pending(), 1, "a compra continua esperando")
 T.fire("MAIL_SHOW") bags() eq(costAt(1), nil, "abrir o correio nao transforma a de saque")
 bag(2, "M-correio") bags() T.fire("MAIL_CLOSED") T.advance(20) eq(costAt(2), 3000, "a do correio e, mesmo perguntando depois") eq(costAt(1), nil, "a de saque nao")
 -- bolsa que so avisa logo depois de fechar o correio
-buyBow(403) T.fire("MAIL_SHOW") T.fire("MAIL_CLOSED") T.advance(2) bag(3, "M-atraso") bags() eq(costAt(3), 3000, "dentro da folga de 10 s")
--- /reload entre pegar no correio e a leitura: na primeira olhada ainda vale
-local kept5 = { t = GetServerTime() - 5, id = BOW, cost = 3000, had = {}, link = bowLink, ilvl = 27, char = "Player-1-Azr Teste" }
-fresh() EncantadorDB = nil T.bags = {} bag(1, "R-novo") fifth = login("Azr Teste", { kept5 }) fifth.DB().ah.mailSeen = true
-T.fire("PLAYER_ENTERING_WORLD", false, true) T.advance(1) eq(costAt(1), 3000, "primeira leitura da sessao") closeAH()
+buyBow(403) T.fire("MAIL_SHOW") T.fire("MAIL_CLOSED") T.advance(2) bag(3, "M-atraso") bags() eq(costAt(3), 3000, "dentro da folga de 3 s") buyBow(404) T.fire("MAIL_SHOW") T.fire("MAIL_CLOSED") T.advance(4) bag(4, "M-tarde") bags() eq(costAt(4), nil, "depois da folga nao")
+-- saque entre o clique e a confirmacao, sem outra leitura da bolsa ate o correio
+fresh() Scan = fifth.Scan openAH() fullScan({ row(BOW, 27, 3000, 9) }) A.offers[BOW] = { offer(406, 3000, bowLink) } inspect(find(fifth.Scan.Rows(), BOW)) ok(fifth.Scan.Buy(), "lance") bag(1, "C-saque") bags() T.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 406)
+T.fire("MAIL_SHOW") bag(2, "C-correio") bags() T.fire("MAIL_CLOSED") T.advance(4) eq(costAt(1), nil, "a de saque ja estava la") eq(costAt(2), 3000, "a do correio")
+-- cliente que nao avisa do correio: a janela dele na tela tambem prova
+buyBow(405) MailFrame = T.mock("MailFrame") bag(5, "M-janela") bags() eq(costAt(5), 3000, "MailFrame aberta") MailFrame = nil
+-- nunca se abriu o correio nesta sessao: nada e "comprado"
+fresh({ { t = GetServerTime() - 5, id = BOW, cost = 3000, had = {}, link = bowLink, ilvl = 27, char = "Player-1-Azr Teste" } })
+bag(1, "S-saque") bags() eq(costAt(1), nil, "saque antes do primeiro correio") mail(function() end) eq(costAt(1), nil, "nem depois dele")
+-- ja estava na bolsa quando a sessao comecou: origem desconhecida, nao vale
+guidOn = false fresh({ { t = GetServerTime() - 5, id = BOW, cost = 3000, had = {}, hadN = 0, link = bowLink, ilvl = 27, char = "Player-1-Azr Teste" } })
+bag(1, "s") bags() eq(costAt(1), nil, "sem guid: saque nao vale") mail(function() bag(2, "s") end) eq(costAt(2), 3000, "sem guid: a do correio") eq(costAt(1), nil, "sem guid: a de saque continua fora") guidOn = true
+closeAH()
+
+-------------------------------------------------------------------------------
+-- /reload: gasto, duvida e leiloes ja mandados continuam; login de verdade zera
+-------------------------------------------------------------------------------
+local function reload(initial, sudden)
+    if not sudden then closeAH() end local char, saved = EncantadorCharDB, EncantadorDB.ah.bought
+    fifth = login("Azr Teste", saved) EncantadorCharDB = char
+    fifth.Prices.SetManual(11083, 552) fifth.Prices.SetManual(11082, 4498) fifth.Prices.SetManual(11084, 7980)
+    T.fire("PLAYER_ENTERING_WORLD", initial, not initial) T.advance(1) openAH() Scan, opt = fifth.Scan, fifth.DB().ah
+end
+local function quote(...)       -- leiloes a venda -> o que foi cotado
+    fullScan({ row(BOW, 27, 3000, 9) }) local list = {} for i, id in ipairs({ ... }) do list[i] = offer(id, 3000, bowLink) end
+    A.offers[BOW] = list inspect(find(Scan.Rows(), BOW)) return Scan.Quote() and Scan.Quote().auctionID
+end
+fresh() buyBow(500) eq(Scan.Spent(), 3000, "gastou") eq(quote(501), 501, "outro") ok(Scan.Buy(), "lance") T.advance(13) ok(says("sem confirmação"), "em duvida")
+reload(false) eq(Scan.Spent(), 3000, "o gasto sobrevive ao /reload")
+eq(quote(500, 501, 502), 502, "o comprado e o duvidoso continuam fora") opt.budget = 8999 eq(Scan.Buy(), false, "gasto + duvida + este passam do orcamento") opt.budget = 9000 ok(quote(502) and Scan.Buy(), "no limite passa") opt.budget = 0
+-- /reload no meio da compra: vira duvida, e a confirmacao atrasada ainda vale
+eq(next(EncantadorCharDB.ahSessao.unsure) ~= nil, true, "salvo antes da resposta") reload(false, true) eq(Scan.State().mode, "parado", "nada esperando") eq(quote(502, 503), 503, "o lance no ar nao e oferecido de novo") opt.budget = 11999 eq(Scan.Buy(), false, "e conta no orcamento") opt.budget = 0
+local before5 = #Scan.Pending() T.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 502) eq(#Scan.Pending(), before5 + 1, "confirmada depois do /reload") eq(Scan.Spent(), 6000, "gasto") eq(Scan.Pending()[before5 + 1].cost, 3000, "custo") eq(Scan.Pending()[before5 + 1].name, "Precision Bow", "nome")
+T.fire("PLAYER_ENTERING_WORLD", false, false) eq(Scan.Spent(), 6000, "trocar de zona nao zera") T.fire("PLAYER_ENTERING_WORLD", T.SECRET) eq(Scan.Spent(), 6000, "nem valor secreto")
+reload(true) eq(Scan.Spent(), 0, "login de verdade: conta nova") eq(quote(501), 501, "e nada bloqueado")
+-- salvo estragado
+closeAH() EncantadorCharDB = { ahSessao = { spent = "x", skip = 5, unsure = { [1] = "x", a = {}, [2] = { price = -1, id = 5 }, [3] = { price = 3000 }, [501] = { price = 100, id = BOW } } } }
+fifth = login("Azr Teste", {}) fifth.Prices.SetManual(11083, 552) fifth.Prices.SetManual(11082, 4498) fifth.Prices.SetManual(11084, 7980) T.fire("PLAYER_ENTERING_WORLD", false, true) T.advance(1) openAH() Scan, opt = fifth.Scan, fifth.DB().ah
+eq(Scan.Spent(), 0, "gasto torto") eq(quote(3, 501), 3, "so o registro inteiro bloqueia") opt.budget = 3099 eq(Scan.Buy(), false, "e so ele conta") opt.budget = 3100 ok(quote(3) and Scan.Buy(), "3000 + 100") opt.budget = 0
+T.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 3) T.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 501) eq(Scan.Spent(), 3100, "registro sem nome nem link tambem fecha")
+
+-------------------------------------------------------------------------------
+-- Preco de material que nao serve pra comprar
+-------------------------------------------------------------------------------
+do
+    fresh() Scan, P, opt = fifth.Scan, fifth.Prices, fifth.DB().ah openAH()
+    P.SetManual(11082, nil) local key = "Forever-Horde"
+    local function mats(units, price) fifth.DB().prices.seen[key] = nil answer({ row(11082, 0, price, units) }) T.advance(6) end
+    -- a da revisao: uma unidade de essencia a 20g com o Mercador dizendo 40s
+    MercadorNS = { Market = { Info = function(id) return id == 11082 and { reference = 4000, median = 4000, minBuyout = 4000, stamp = GetServerTime() - 3600, quantity = 200 } or nil end } }
+    mats(1, 200000) local pay = Scan.MaxPay(BOW, 27, 2, 2) ok(pay and pay < 6000, "compre ate segue a referencia, nao o anuncio solitario: " .. tostring(pay))
+    MercadorNS = nil mats(1, 200000) eq(Scan.MaxPay(BOW, 27, 2, 2), nil, "sem referencia: nao recomenda") local can, reason = Scan.CanSearch() eq(can, true, "os outros materiais ainda servem")
+    opt.q3 = false eq(Scan.Start("completa"), true, "busca sai") answer({ row(BOW, 27, 100, 5), row(CHEST, 27, 101, 5) }) T.advance(1)
+    local rows5, hid = Scan.Rows() eq(#rows5, 0, "barato, mas ninguem sabe quanto vale") eq(hid.preco_fraco, 2, "motivo") ok(Scan.ReasonText("preco_fraco"):find("poucos leilões", 1, true), "texto")
+    -- o resto dos materiais ja pagaria: mesmo assim falta mais de 10 % do valor
+    opt.minProfit = 100 T.advance(1) eq(Scan.MaxPay(CHEST, 27, 2, 4), nil, "sem compre ate") rows5, hid = Scan.Rows() eq(#rows5, 0, "nem com lucro minimo baixo") eq(hid.preco_fraco, 2, "pelo preco, nao pelo lucro") opt.minProfit = 2000
+    mats(300, 4498) T.advance(1) eq(#Scan.Rows(), 2, "com 300 a venda, vale")
+    -- fragmento (5 %) de preco velho nao trava, mas conta como perda no risco: 20 % + 5 %
+    P.SetManual(11084, nil) fifth.DB().prices.seen[key][11084] = { 7980, GetServerTime() - 80 * 3600, 300 } T.advance(6) fifth.Emit("PRECOS") T.advance(1)
+    A.offers[BOW] = { offer(602, 1100, bowLink) } bow = find(Scan.Rows(), BOW) opt.maxLoss = 22 inspect(bow) eq(Scan.Quote(), nil, "risco com o preco velho contado como perda") opt.maxLoss = 26 inspect(bow) ok(Scan.Quote(), "25 % cabe em 26 %") eq(Scan.Quote().net, 4963, "o liquido deixa o fragmento de fora") Scan.CancelQuote() opt.maxLoss = 100
+    P.SetManual(11084, 7980) T.advance(1)
+    -- o preco envelhece entre conferir e comprar
+    A.offers[BOW] = { offer(601, 100, bowLink) } bow = find(Scan.Rows(), BOW) inspect(bow) ok(Scan.Quote(), "cotou") bids = #A.bids
+    fifth.DB().prices.seen[key][11082][2] = GetServerTime() - 80 * 3600 fifth.Emit("OPCAO", "prices")
+    eq(Scan.Buy(), false, "preco velho: nao compra") eq(#A.bids, bids, "nenhum lance") ok(says("preço de material velho"), "explica")
+    -- so precos velhos ou fracos: nem procura
+    for id in pairs(fifth.DB().prices.manual) do P.SetManual(id, nil) end T.advance(1) can, reason = Scan.CanSearch() eq(can, false, "nada serve") ok(reason:find("velhos ou de poucos leilões", 1, true), "diz por que: " .. tostring(reason)) 
+    P.SetManual(20725, 90000) T.advance(1) eq(Scan.CanSearch(), true, "um preco bom existe") eq(Scan.Start("completa"), false, "mas nada do que se procura da esse material") ok(says("velhos ou de poucos leilões"), "explica") P.SetManual(20725, nil) opt.q3 = true
+    closeAH()
+end
 T.noErrors("copias")
 
 -- com a fila de verdade: a peca comprada aqui entra na fila com o custo, a velha nao
@@ -811,13 +885,12 @@ if hasQueue then
     function IsPlayerSpell() return true end
     T.bags = {}
     T.put(0, 1, BOW) T.bags[0][1].guid = "Q-velho"
-    T.put(0, 2, BOW) T.bags[0][2].guid = "Q-novo"
     EncantadorDB = { ah = { bought = { { t = GetServerTime() - 5, id = BOW, cost = 3000, had = { "Q-velho" }, link = bowLink, ilvl = 27, char = UnitGUID("player") } } } }
     EncantadorCharDB = nil
     local q4 = T.load(base, { "Core.lua", "Data/Mats.lua", "Data/DETable.lua", "Data/Enchants.lua", "Data/Vocab.lua", "Sound.lua", "Prices.lua", "Bags.lua", "Prof.lua",
         "DE/Value.lua", "DE/Learn.lua", "DE/Guard.lua", "DE/Queue.lua", "AH/Scan.lua", "AH/Shop.lua" })
     q4.Prices.SetManual(11083, 552) q4.Prices.SetManual(11082, 4498) q4.Prices.SetManual(11084, 7980)
-    T.fire("PLAYER_ENTERING_WORLD", true, false) T.advance(2)
+    T.fire("PLAYER_ENTERING_WORLD", true, false) T.advance(2) mail(function() T.put(0, 2, BOW) T.bags[0][2].guid = "Q-novo" end) T.advance(1)
     local costs = {}
     for _, item in ipairs(q4.Queue.List()) do costs[item.entry.guid] = item.bought or 0 end
     eq(costs["Q-novo"], 3000, "fila: comprada, com o custo") ok((costs["Q-velho"] or 0) == 0, "fila: a velha nao")

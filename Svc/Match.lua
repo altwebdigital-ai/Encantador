@@ -63,7 +63,7 @@ local function CutLinks(text)
     text = text:gsub("\1", " "):gsub("|T.-|t", " "):gsub("|A.-|a", " "):gsub("|K.-|k", " "):gsub("|n", " ")
     text = text:gsub("|H([^|]*)|h(.-)|h", function(data, label)
         links[#links + 1] = {
-            kind = data:match("^(%a+)") or "", id = tonumber(data:match("^%a+:([0-9]+)")),
+            kind = data:match("^(%a+)") or "", data = data, id = tonumber(data:match("^%a+:([0-9]+)")),
             label = (label:gsub("^[ \t\r\n]*%[", ""):gsub("%][ \t\r\n]*$", "")),
         }
         return " \1" .. #links .. "\1 "
@@ -969,7 +969,7 @@ local function Prepare(text, idx)
     end)
     if #cut > MAX_TEXT then cut = cut:sub(1, MAX_TEXT) end
     local words = Tidy(ApplyAliases(SplitWords(cut)), idx)
-    return words, links, isRecipe and recipes or nil, cut:find("?", 1, true) ~= nil
+    return words, links, isRecipe and recipes or nil, cut:find("?", 1, true) ~= nil, cut
 end
 
 -- slot do item linkado: "enchant for [Item]"
@@ -1061,12 +1061,89 @@ local function CloseSlots(read, idx, named)
     end
 end
 
+-------------------------------------------------------------------------------
+-- Anuncio de outro encantador: link do livro, "Peito: ... | Arma: ...", "whisper me"
+-------------------------------------------------------------------------------
+local function WordSet(s)
+    local out = {}
+    for w in s:gmatch("[^ ]+") do out[w] = true end
+    return out
+end
+local CALLS = { "whisper me", "whisp me", "pst me", "msg me", "message me", "dm me", "pm me", "w me", "me sussurra", "me chama" }
+local CROWD = WordSet("anyone anybody any1")
+local NEEDS = WordSet("need needs want wants wanted looking interested")
+local OTHERS = WordSet("you u ya youre if who anyone anybody any1 someone somebody some1")
+local POLITE = WordSet("pls plz please")
+
+-- Quem escreve pede pra si? ("lf", "wtb", "i need"). "if you need", "need enchants?"
+-- e "anyone need" sao de quem oferece. -> pede, oferece
+local function Asking(words, s, low, called)
+    local V = NS.Vocab
+    local asks, pitch = false, false
+    for i, w in ipairs(words) do
+        if V.REQUEST_WORDS[w] and w ~= "after" then
+            if NEEDS[w] then
+                if OTHERS[words[i - 1] or ""] or OTHERS[words[i - 2] or ""] or low:find(w .. " [%a ]-enchan%a*%s*%?") then
+                    pitch = true
+                else
+                    asks = true
+                end
+            elseif CROWD[w] then
+                if not NEEDS[words[i + 1] or ""] then asks = true end
+            elseif not (POLITE[w] and called) then
+                asks = true
+            end
+        end
+    end
+    for _, p in ipairs(V.REQUEST_PHRASES) do
+        if p ~= "looking for" and Has(s, p) then asks = true end
+    end
+    return asks, pitch
+end
+
+-- quantas pecas diferentes aparecem como "Peca: encantamento"
+local function SlotGroups(low)
+    local seen, n = {}, 0
+    for part, to in low:gmatch("([^:=|,;/&%.!%?\1]+)[:=]()") do
+        local words = SplitWords(part)
+        local from = math.max(1, #words - 1)
+        local tk = Canon(Tidy({ words[from], words[from + 1] }))
+        local last = tk[#tk]
+        if last and last.c == "slot" and last.s and not seen[last.s] and low:find("^ *[%w+\128-\255]", to) then
+            seen[last.s], n = true, n + 1
+        end
+    end
+    return n
+end
+
+local function Advert(read, cut, links, words, count)
+    for _, l in ipairs(links) do
+        if l.kind == "trade" and (l.data:find(":333%f[%D]") or NS.Vocab.ENCHANT_WORDS[NS.Vocab.Lower(l.label)]) then
+            read.isOffer, read.offerBy = true, read.isOffer and "frase" or "link"
+            return
+        end
+    end
+    if read.isOffer then
+        read.offerBy = "frase"
+        return
+    end
+    local s, low = " " .. concat(words, " ") .. " ", NS.Vocab.Lower(cut)
+    local called = false
+    for _, p in ipairs(CALLS) do called = called or Has(s, p) ~= nil end
+    local asks, pitch = Asking(words, s, low, called)
+    if asks then return end
+    local groups = SlotGroups(low)
+    if groups >= 2 and (called or pitch or not read.question) or called and (groups >= 1 or count >= 2 or read.hasEnchant) then
+        read.isOffer, read.offerBy = true, "lista"
+    end
+end
+
 local function DoRead(text, opts)
     local read = Blank()
     text = Text(text)
     if not text then return read end
     local idx = Index()
-    local words, links, recipes, question = Prepare(text, idx)
+    local words, links, recipes, question, cut = Prepare(text, idx)
     local flat = Intent(read, words, question)
     Triggers(read, text)
     local towns = NS.City and Ask(NS.City.InText, flat)
@@ -1089,6 +1166,7 @@ local function DoRead(text, opts)
             end
         end
         CloseSlots(read, idx, named)
+        Advert(read, cut, links, words, #recipes)
         return read
     end
 
@@ -1165,6 +1243,7 @@ local function DoRead(text, opts)
     if not enchant and not read.hasRequest and others >= 2 then read.sure = {} end
     -- Lista grande sem pedir nada e anuncio de outro encantador.
     if asked >= 5 and not read.hasRequest and not assume then read.isOffer = true end
+    Advert(read, cut, links, words, asked)
 
     CloseSlots(read, idx, named)
     return read

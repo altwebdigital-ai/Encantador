@@ -127,6 +127,8 @@ local function Compute(quality, classID, ilvl)
     local yields = NS.Learn.Yields(quality, classID, ilvl)
     if not yields then return nil end
     local value, priced, chance, pricedChance = 0, 0, 0, 0
+    -- a mesma conta so com preco que serve pra decidir compra (Prices.Doubt)
+    local safe, safeChance, doubt = 0, 0, nil
     for _, y in ipairs(yields) do
         local price, source, age = NS.Prices.Get(y.id)
         if not price then price, source, age = NS.Prices.Converted(y.id) end
@@ -136,6 +138,12 @@ local function Compute(quality, classID, ilvl)
             value = value + y.chance * y.avg * price
             priced = priced + 1
             pricedChance = pricedChance + y.chance
+            y.doubt = NS.Prices.Doubt(y.id)
+            if not y.doubt then
+                safe, safeChance = safe + y.chance * y.avg * price, safeChance + y.chance
+            elseif doubt ~= "velho" then
+                doubt = y.doubt
+            end
         end
     end
     table.sort(yields, function(a, b) return NS.Mats.Order(a.id) < NS.Mats.Order(b.id) end)
@@ -146,6 +154,8 @@ local function Compute(quality, classID, ilvl)
         uncertain = NS.DETable.Row(quality, classID, ilvl).uncertain,
         complete = priced > 0 and pricedChance >= COMPLETE * chance - EPSILON,
         age = OldestAge(yields, value),
+        safe = Take(floor(safe + EPSILON)), doubt = doubt,
+        safeComplete = safeChance > 0 and safeChance >= COMPLETE * chance - EPSILON,
     }
 end
 
@@ -153,6 +163,8 @@ end
 -- avg, price, source, age } }, priced, total, samples, uncertain, complete, age }
 --   value  cobre esperado em material; net = depois da taxa da AH
 --   complete false = falta preco: valor parcial (priced 0 = "sem preco", nunca "0c")
+--   safe, safeComplete, doubt: pra decidir COMPRA. Material de preco velho ou
+--   visto em poucas unidades conta zero em safe; doubt = "velho" | "pouco" | nil
 -- O resultado e compartilhado (cache): quem recebe NAO altera.
 function DE.Expected(info)
     if not DE.CanDisenchant(info) then return nil end
@@ -168,7 +180,8 @@ end
 
 -- Maior valor liquido entre todas as faixas das qualidades dadas ({ 2, 3 } ou
 -- { [2] = true }; nil = verde, azul e epico). 0 = nenhuma tem preco.
-function DE.BestCase(qualities)
+-- buying = so com preco que serve pra comprar.
+function DE.BestCase(qualities, buying)
     local want = {}
     if type(qualities) == "table" then
         for k, v in pairs(qualities) do
@@ -184,7 +197,7 @@ function DE.BestCase(qualities)
                 local ilvl = 1
                 while ilvl <= last + 1 do       -- last + 1 = a faixa acima da tabela
                     local e = DE.Expected({ quality = quality, classID = classID, ilvl = ilvl })
-                    if e and e.net > best then best = e.net end
+                    if e then best = max(best, buying and e.safe or e.net) end
                     local row = NS.DETable.Row(quality, classID, ilvl)
                     ilvl = (row and ilvl <= last) and row.hi + 1 or last + 2
                 end
@@ -199,14 +212,16 @@ end
 -------------------------------------------------------------------------------
 -- -> chance (0..1) de o resultado valer menos que o custo, pior e melhor
 -- resultado em cobre liquido. Material sem preco conta 0. nil se nao desencanta.
-function DE.Risk(info, cost)
+-- buying = material de preco duvidoso tambem conta 0.
+function DE.Risk(info, cost, buying)
     local e = DE.Expected(info)
     if not e then return nil end
     cost = Num(cost) or 0
     local total, loss, worst, best = 0, 0, nil, nil
     for _, y in ipairs(e.yields) do
         for amount, share in pairs(y.dist) do
-            local money, p = y.price and Take(amount * y.price) or 0, y.chance * share
+            local counts = y.price and not (buying and y.doubt)
+            local money, p = counts and Take(amount * y.price) or 0, y.chance * share
             total = total + p
             if money < cost then loss = loss + p end
             worst = worst and math.min(worst, money) or money

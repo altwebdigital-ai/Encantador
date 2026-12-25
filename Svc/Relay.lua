@@ -3,8 +3,9 @@
 -- outro: tudo e limpo antes de virar linha de chat, e link so e refeito a partir
 -- das duas formas conhecidas, com letras seguras.
 --
--- O Chat chama Relay.Seen em toda linha publica normal e Relay.Reachable antes
--- de convidar sozinho quem veio por aqui.
+-- O nome de quem pediu pode ser forjado por quem repassa: o Chat nunca convida nem
+-- sussurra sozinho a partir daqui, so com o clique do jogador. O Chat chama
+-- Relay.Seen em toda linha publica normal.
 
 local ADDON, NS = ...
 NS = NS or _G.EncantadorNS or {}
@@ -45,7 +46,7 @@ local function Lower(s)
 end
 
 local function KeyOf(name)
-    return Str(Ask("People", "Key", name)) or strtrim((NS.ShortName(name) or name):gsub("%s+", " ")):lower()
+    return Str(Ask("People", "Key", name)) or strtrim(((NS.ShortName(name) or name):gsub("%s+", " "))):lower()
 end
 
 local function Same(a, b)
@@ -275,6 +276,7 @@ local function Marks(layer)
 end
 
 local function IsMe(name)
+    if NS.People and NS.People.IsMe then return Ask("People", "IsMe", name) == true end
     local me = Str(Ask("People", "Me"))
     if me then return KeyOf(name) == me end
     return KeyOf(name) == KeyOf(NS.Player())
@@ -325,8 +327,10 @@ NS.On("CHAT_MSG_CHANNEL", function(_, text, author, _, channelName, _, _, _, _, 
     if name:find("lcakerelay", 1, true) or name:find("lcakezone", 1, true) then OnWire(text, author) end
 end)
 
-NS.On("CHAT_MSG_ADDON", function(_, prefix, text, _, sender)
-    if Str(prefix) == PREFIX then OnWire(text, sender) end
+-- sussurro de addon qualquer jogador manda direto pra mim, e o LayerCake nunca usa
+NS.On("CHAT_MSG_ADDON", function(_, prefix, text, channel, sender)
+    channel = Str(channel)
+    if Str(prefix) == PREFIX and channel and channel ~= "WHISPER" then OnWire(text, sender) end
 end)
 
 NS.OnLogin(function()

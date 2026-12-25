@@ -334,7 +334,8 @@ end
 Kit.TextWidth = Natural
 
 local function IsCut(fs)
-    if fs.GetWordWrap and fs:GetWordWrap() then return fs:IsTruncated() == true end
+    local wraps = (fs.CanWordWrap and fs:CanWordWrap()) or (fs.GetWordWrap and fs:GetWordWrap())
+    if wraps then return fs:IsTruncated() == true end
     return fs:IsTruncated() == true or Natural(fs) > (fs:GetWidth() or 0) + 1
 end
 
@@ -2429,6 +2430,7 @@ function Kit.Window(name, title, w, h, opts)
     end))
     drag:SetScript("OnDragStop", NS.Wrap(Stop))
     win:HookScript("OnHide", NS.Wrap(Stop))
+    NS.On("PLAYER_REGEN_DISABLED", Stop)         -- em combate o jogo nao deixa mais soltar a janela
     drag:EnableMouseWheel(true)
     drag:SetScript("OnMouseWheel", NS.Wrap(function(_, d)
         if IsControlKeyDown() then Kit.SetScale(UIScale() + d * 0.05)
@@ -2644,6 +2646,15 @@ end
 
 -- Pilha: um embaixo do outro. Remede sozinha quando a letra, o idioma ou o
 -- tamanho mudam; item escondido nao deixa buraco (chamar :Layout()).
+local function Later(box, frame)         -- com botao seguro dentro, em combate, nada pode ser movido
+    if not NS.InCombat() or not frame.IsProtected or not frame:IsProtected() then return false end
+    if not box.waiting then
+        box.waiting = true
+        NS.AfterCombat(function() box.waiting = nil box:Layout() end)
+    end
+    return true
+end
+
 function Kit.Stack(parent, gap)
     local s = { items = {}, height = 0 }
     gap = gap or 8
@@ -2655,6 +2666,7 @@ function Kit.Stack(parent, gap)
         return widget
     end
     function s:Layout()
+        if Later(self, parent) then return self.height end
         local y = 0
         for _, it in ipairs(self.items) do
             local w = it.w
@@ -2683,6 +2695,7 @@ function Kit.Flow(parent, w, gap)
     f.items = {}
     gap = gap or 6
     function f:Layout()
+        if Later(self, self) then return end
         local wide = self:GetWidth() or 0
         if wide < 10 then return end
         local x, y, line = 0, 0, 0

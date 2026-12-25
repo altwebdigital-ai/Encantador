@@ -59,7 +59,7 @@ end
 
 -- sussurros ao vivo pelo Chat
 NS.DB().answers.cmds, NS.DB().answers.on = true, true
-whisper("!crusader", "Ana Maria") T.advance(3) ok(sentTo("Ana Maria"):find("Crusader.* takes 4x .*Large Brilliant Shard.*2x .*Righteous Orb"), "comando") eq(NS.Orders.Find("Ana Maria"), nil, "comando nao vira pedido")
+whisper("!crusader", "Ana Maria") T.advance(8) ok(sentTo("Ana Maria"):find("Crusader.* materials:\n4x .*Large Brilliant Shard.*\n2x .*Righteous Orb.*\nNo fixed price"), "comando: " .. sentTo("Ana Maria")) eq(NS.Orders.Find("Ana Maria"), nil, "comando nao vira pedido")
 whisper("!greater agi gloves", "Bia Lu") T.advance(3) ok(sentTo("Bia Lu"):find("I don't have.*Greater Agility.*%- Agility.*%- Strength"), "alternativas, mesmo atributo antes")
 whisper("how much for fiery?", "Cid Rei") T.advance(3) local _, n = sentTo("Cid Rei") eq(n, 1, "pergunta: uma resposta so")
 
@@ -72,9 +72,29 @@ NS.Orders.Start(o.key, "manual") NS.Ledger.Add({ kind = "pagamento", key = o.key
 -- anuncio com receitas de verdade
 text = NS.Ads.Text() ok(text:find("^Chest: %+4 .-Stats || Gloves: %+5 Agi/Str || Weapon: Crusader %- whisper me!$"), "anuncio: " .. text)
 
--- repasse: o Chat so convida depois de saber se alcanca
+-- repasse: aparece na lista, mas nunca convida nem sussurra sozinho
 NS.Char().estado.autoInvite = true
 local function relay(who) T.fire("CHAT_MSG_CHANNEL", "LCR~2~" .. who .. "~trade~Org~lf enchanter crusader " .. who, "Rep Um", "", "5. lcakerelay", "", "", 0, 5, "lcakerelay") end
-relay("Edu Sol") eq(NS.Orders.Find("Edu Sol").source, "relay", "pedido repassado") eq(probes[1], "Edu Sol", "sondou") eq(#invites, 0, "ainda nao convida") T.advance(4) eq(invites[1], "Edu Sol", "alcanca: convida")
-relay("Fay Lua") T.fire("CHAT_MSG_SYSTEM", "No player named 'Fay Lua' is currently playing.") T.advance(4) eq(#invites, 1, "fora de alcance: nao convida")
+relay("Edu Sol") eq(NS.Orders.Find("Edu Sol").source, "relay", "pedido repassado") T.advance(4) eq(#invites, 0, "repasse nao convida") local _, told = sentTo("Edu Sol") eq(told, 0, "nem sussurra") ok(NS.Orders.Find("Edu Sol").inviteReason:find("clique", 1, true), "o cartao diz por que")
+-- palavra do jogador -> encantamento: materiais separados e o preco dele no fim
+do
+    NS.DB().answers.cmds = true
+    ok(A.SetCommand(nil, "!stats", "enchant:20025"), "palavra propria") eq(A.Commands()[#A.Commands()].id, 20025, "guarda o encantamento")
+    ok(A.SetPrice(20025, "5g", true), "preco") T.advance(120)
+    whisper("!stats", "Rui Costa") T.advance(15)
+    local out = T.sentTo("Rui Costa")
+    for i, l in ipairs(out) do out[i] = l:gsub("|H.-|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") end
+    eq(#out, 5, "titulo, 3 materiais, preco: " .. table.concat(out, " / "))
+    ok(out[1]:find("materials:$"), "titulo: " .. out[1])
+    for i = 2, 4 do ok(out[i]:find("%d+") and out[i]:find("%[") and not out[i]:find(","), "um material: " .. out[i]) end
+    eq(out[5], "My price: 5g.", "preco no fim")
+    A.SetPrice(20025, "7g", true) T.advance(120) whisper("!stats", "Rui Costa") T.advance(15)
+    eq(T.sentTo("Rui Costa")[10], "My price: 7g.", "preco mudado vale na hora")
+    T.advance(120) whisper("!fiery", "Leo Souza") T.advance(15)       -- sem cadastrar nada
+    local leo = T.sentTo("Leo Souza") ok(leo[2]:find("^4x .*Small Radiant Shard"), "fiery: " .. table.concat(leo, " / ")) eq(leo[#leo], "No fixed price, tips are up to you.", "sem preco")
+    NS.DB().answers.cmdLines = false T.advance(120) whisper("!stats", "Bia Lima") T.advance(15) ok(#T.sentTo("Bia Lima") < 5, "opcao desligada: materiais juntos")
+    NS.DB().answers.cmdLines = true
+    local text = A.ExportText() ok(text:find("!stats,enchant:20025", 1, true), "exporta") A.ImportText(text, true) local n = 0 for _, c in ipairs(A.Commands()) do if c.id == 20025 then n = n + 1 end end eq(n, 1, "importa de volta")
+end
+
 T.done("msgreal")

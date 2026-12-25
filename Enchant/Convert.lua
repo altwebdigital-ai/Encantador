@@ -15,7 +15,7 @@ NS.Convert = Convert
 local type, pairs, ipairs, tonumber, pcall = type, pairs, ipairs, tonumber, pcall
 local floor, ceil, min, max = math.floor, math.ceil, math.min, math.max
 
-local BUTTONS = 10
+local BUTTONS = 13          -- 1 a 10: tela Converter; 11 a 13: ao lado da troca. Nunca o mesmo nos dois lugares
 local WATCH = 1.5           -- quanto esperar as bolsas mostrarem a conversao
 
 NS.Defaults("convert", { on = true })

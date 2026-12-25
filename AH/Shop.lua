@@ -511,7 +511,7 @@ end
 -- Listas permanentes no Auctionator
 -------------------------------------------------------------------------------
 local function ListName(name)
-    name = strtrim((Text(name) or ""):gsub("[%c|]", " "))
+    name = strtrim(((Text(name) or ""):gsub("[%c|]", " ")))
     if name:sub(1, #PREFIX) == PREFIX then name = strtrim(name:sub(#PREFIX + 1)) end
     return name ~= "" and PREFIX .. name or nil
 end

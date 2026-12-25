@@ -175,4 +175,24 @@ eq(DE.YieldText({ id = 11083, chance = 0.75, min = 1, max = 2 }), "Soul Dust 75%
 eq(DE.YieldText({ id = 11083 }), "Soul Dust 0%", "sem numeros") eq(DE.YieldText(nil), "?", "nil")
 NS.DB().ui.lang = "en" eq(DE.YieldText({ id = NEXUS, chance = 0.005, min = 1, max = 1 }), "Nexus Crystal 0.5% (1)", "ingles")
 
+-------------------------------------------------------------------------------
+-- Conta pra COMPRAR: material de preco duvidoso nao vale nada (mas aparece)
+-------------------------------------------------------------------------------
+do
+    DE.ClearCache() L.Purge() NS.DB().de.keepMats = false
+    for id in pairs(NS.DB().prices.manual) do NS.DB().prices.manual[id] = nil end NS.DB().prices.seen = {} mercador = {} NS.Emit("OPCAO", "prices")
+    -- arma 60: po 22 %, essencia 75 %, fragmento 3 %
+    local gun = piece({ classID = 2, equipLoc = "INVTYPE_WEAPON", subclassID = 7 })
+    P.Record(ILLUSION, 2400, 50) P.Record(G_ETERNAL, 30000, 50) P.Record(L_BRILLIANT, 9000000, 1) T.advance(1)
+    local g = DE.Expected(gun)
+    eq(g.complete, true, "completo pra mostrar") eq(g.safeComplete, true, "o fragmento so pesa 3 %") eq(g.doubt, "pouco", "com duvida") eq(g.safe, P.Net(792 + 33750), "o fragmento de 900g, visto uma vez, nao conta pra comprar") ok(g.net > g.safe * 5, "na tela ele aparece")
+    eq(DE.BestCase({ 2 }, true) < DE.BestCase({ 2 }), true, "teto da compra sem ele") ok(select(3, DE.Risk(gun, 100, true)) < select(3, DE.Risk(gun, 100)), "nem no melhor caso do risco")
+    P.Record(L_BRILLIANT, 8000000, 9) T.advance(1) eq(DE.Expected(gun).doubt, nil, "visto em 9: serve") eq(DE.Expected(gun).safe, DE.Expected(gun).net, "as duas contas iguais")
+    -- a essencia velha: sobra menos de 90 %
+    NS.DB().prices.seen["Forever-Horde"][G_ETERNAL][2] = NS.Now() - 80 * 3600 T.advance(61)
+    g = DE.Expected(gun) eq(g.complete, true, "aparece") eq(g.safeComplete, false, "nao serve pra comprar") eq(g.doubt, "velho", "motivo") eq(DE.Verdict(gun).de, g.net, "o veredito da peca que ja e sua nao muda")
+    near((DE.Risk(gun, 100, true)), 0.75, 0.001, "essencia sem valor provado conta como perda") eq((DE.Risk(gun, 100)), 0, "sem o modo de compra, nao")
+    T.noErrors("conta pra comprar")
+end
+
 T.done("de")

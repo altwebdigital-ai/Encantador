@@ -12,6 +12,7 @@ C_Item.GetItemGUID = function(loc)
     return guidOn and s and s.guid or nil
 end
 function IsPlayerSpell() return true end
+C_Item.IsUsableItem = function() return true end
 function GetInventoryItemLink() return T.items[900].link end
 SOUNDKIT = { TELL_MESSAGE = 3081 }
 local offers, bids = {}, 0
@@ -45,6 +46,8 @@ local function put(slot, guid, bound)
     T.bags[0][slot].guid = guid
 end
 local function settle() T.fire("BAG_UPDATE", 0) T.fire("BAG_UPDATE_DELAYED") T.advance(1) end
+-- so o que chega com a caixa de correio aberta pode ser a comprada
+local function mail(slot, guid) T.fire("MAIL_SHOW") put(slot, guid, false) settle() T.fire("MAIL_CLOSED") T.advance(4) end
 
 -- compra como o jogador compra: busca, confere, segundo clique
 local auction = 100
@@ -94,7 +97,7 @@ put(1, "velha", false) settle()
 eq(#Q.List(), 0, "a velha nao entra") eq(Q.Out()[1].reason, "qualidade_desligada", "motivo")
 buy(3000) eq(bids, 1, "um lance") eq(#Scan.Pending(), 1, "uma pendente")
 settle() eq(#Q.List(), 0, "comprada ainda no correio: a velha nao vira comprada")
-put(2, "nova", false) settle()
+mail(2, "nova")
 eq(#Q.List(), 1, "so uma entra") eq(Q.Current().entry.guid, "nova", "a comprada") eq(Q.Current().bought, 3000, "com o custo") eq(select(2, Q.Count()).bought, 1, "contada")
 -- as duas trocam de lugar sem aviso, entre a proposta e o aperto
 T.bags[0][1], T.bags[0][2] = T.bags[0][2], T.bags[0][1]
@@ -110,7 +113,7 @@ eq(#Q.List(), 0, "a velha continua de fora") T.advance(1) eq(press(), nil, "nada
 T.bags = {} settle() buy(3100)
 put(3, "vestida", true) settle()
 eq(#Q.List(), 0, "a vestida nao e a comprada") eq(Scan.Pending()[1].guid, "", "nem gasta a compra")
-put(1, "nova2", false) settle()
+mail(1, "nova2")
 eq(#Q.List(), 1, "so a comprada") eq(Q.Current().entry.guid, "nova2", "a que veio do correio") eq(disenchant(1), "nova2", "a certa") eq(T.bags[0][3].guid, "vestida", "a vestida ficou")
 eq(consumed, 2, "uma vez") eq(#Scan.Pending(), 0, "paga") eq(Q.Log(1)[1].profit, 2280 - 3100, "prejuizo tambem aparece")
 
@@ -119,7 +122,7 @@ eq(consumed, 2, "uma vez") eq(#Scan.Pending(), 0, "paga") eq(Q.Log(1)[1].profit,
 -------------------------------------------------------------------------------
 T.bags = {} guidOn = false put(1, "velha", false) settle() buy(3200)
 settle() eq(#Q.List(), 0, "sem guid: no correio, nada entra")
-put(2, "nova3", false) settle()
+mail(2, "nova3")
 eq(#Q.List(), 1, "sem guid: uma so entra") eq(Q.Current().bought, 3200, "sem guid: custo")
 eq(disenchant(1), "nova3", "sem guid: a ultima") eq(consumed, 3, "sem guid: uma vez") eq(#Scan.Pending(), 0, "sem guid: paga") eq(Q.Log(1)[1].cost, 3200, "sem guid: custo no diario") eq(#Q.List(), 0, "sem guid: a velha fica")
 T.done("fila com o Scan de verdade")

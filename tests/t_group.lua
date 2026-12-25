@@ -48,6 +48,7 @@ local Key = function(n)
 end
 NS.People = {
     Key = Key, Me = function() return "eu mesmo" end,
+    IsMe = function(n) n = Key(n) return n == "eu mesmo" or n == "eu" end,
     Same = function(a, b)
         a, b = Key(a), Key(b)
         if a == b then return true end
@@ -146,6 +147,7 @@ eq(select(1, Group.Invite("Ana Maria", "pedido")), true, "passou o tempo")
 
 fresh()
 eq(select(1, Group.Invite("Eu Mesmo", "botao")), false, "nunca eu mesmo")
+eq(select(1, Group.Invite("Eu", "botao")), false, "nem so pelo primeiro nome")
 eq(select(1, Group.Invite("", "botao")), false, "nome vazio")
 eq(select(1, Group.Invite("a|Hx|h", "botao")), false, "nome com codigo")
 eq(select(1, Group.Invite(T.SECRET, "botao")), false, "nome secreto")
@@ -221,6 +223,13 @@ eq(orders["caio luz"].notice, "jogador não encontrado", "nome errado")
 T.fire("CHAT_MSG_SYSTEM", T.SECRET)
 T.fire("CHAT_MSG_SYSTEM", "Bem-vindo ao jogo (100%).")
 T.noErrors("linhas de sistema")
+
+-- dois convidados com o mesmo primeiro nome: a linha curta nao escolhe um
+fresh()
+order("Beto Dias") order("Beto Lima")
+Group.Invite("Beto Dias", "botao") T.advance(0.6) Group.Invite("Beto Lima", "botao")
+T.fire("CHAT_MSG_SYSTEM", "Beto recusou seu convite de grupo.")
+eq(orders["beto dias"].notice .. orders["beto lima"].notice, "", "ambiguo: nao adivinha")
 
 -- convite feito pela mao, fora do addon
 fresh()
@@ -470,7 +479,20 @@ for _, t in ipairs({ "no inv", "dont inv me", "don't invite", "don\226\128\153t 
     eq(Group.InviteWord("Beto Dias", t), false, "nao convida: " .. t)
 end
 ok(Group.InviteWord("Beto Dias", "INV"), "maiuscula")
-ok(Group.InviteWord("Beto Dias", "inv " .. ("é"):rep(36)), "40 letras contam letras, nao bytes")
+ok(Group.InviteWord("Beto Dias", "inv" .. (" aí"):rep(12)), "39 letras contam letras, nao bytes")
+for _, t in ipairs({ "inv", "Inv!", "inv?", "inv me", "inv pls", "inv plz", "invite please", "can i get inv", "can i get an invite?", "could you inv me",
+    "can u inv", "hi, inv please", "hey can i have an inv pls", "inv inv inv", "invite crusader", "inv crusader pls", "inv for crusader on my sword",
+    "need inv", "yes inv me now", "ok im ready, inv", "inv to group pls", "me da inv", "pode me dar inv?", "manda inv por favor", "oi, inv pfv" }) do
+    eq(Group.InviteWord("Beto Dias", t), true, "convida: " .. t)
+end
+for _, t in ipairs({ "invite sent!", "sent you an invite", "ty for the inv", "thanks for the invite earlier", "thx for inv", "did you get my invite?",
+    "sorry wrong inv", "didnt mean to inv you", "i cant inv you, make room", "who sent the inv", "Hi Azr, invite sent for a portal", "ill inv you to guild",
+    "I'll inv you", "invite me to your guild?", "guild inv?", "my inv expired", "got your inv", "i can inv you", "i can inv", "i will inv", "can i inv you",
+    "you have an invite", "inv me to the raid", "inv for strat?", "inv u for crusader", "ty for the inv, crusader works great", "crusader done, inv sent",
+    "accept my invite", "why did you inv me", "obrigado pelo inv", "valeu pelo inv", "desculpa, inv errado", "vou te mandar inv", "te mandei inv",
+    "inv da guilda?", "nao consigo te dar inv", "não precisa de inv", "inv enviado" }) do
+    eq(Group.InviteWord("Beto Dias", t), false, "nao convida: " .. t)
+end
 svc.invWord = false
 eq(Group.OnInviteWord("Beto Dias", "inv"), false, "opcao desligada")
 svc.invWord = true
@@ -577,6 +599,34 @@ eq(Group.AutoCheck(verdict({}, { kind = "mago", mage = { service = "portal", des
 NS.Char().mage = { autoPortal = true }
 ok(Group.AutoCheck(verdict({}, { kind = "mago", mage = { service = "portal", dest = "org" } })), "autoPortal")
 eq(Group.AutoCheck(verdict({}, { kind = "mago", mage = { service = "portal" } })), false, "portal sem destino nunca")
+
+-- addon antigo ligado junto: nada sai sozinho, o clique continua
+fresh()
+Group.SetAuto(true)
+local old
+C_AddOns = { IsAddOnLoaded = function(n) return n == old end }
+for _, name in ipairs({ "Enchanting4Ever", "ProEnchanters" }) do
+    old = name
+    local can, why = Group.AutoCheck(verdict(sure))
+    eq(can, false, name .. ": sem convite automatico") ok(why:find(name, 1, true), "o motivo diz qual addon")
+    for _, w in ipairs({ "pedido", "palavra", "pergunta", "mago" }) do eq(select(1, Group.Invite("Ana Maria", w)), false, name .. ": " .. w) end
+    eq(Group.InviteWord("Ana Maria", "inv"), false, "palavra de convite segurada") eq(Group.OnInviteWord("Ana Maria", "inv"), false, "e nao cria nada")
+end
+eq(#G.invites, 0, "nada saiu")
+eq(select(1, Group.Invite("Ana Maria", "botao")), true, "o clique passa")
+T.advance(1)
+eq(select(1, Group.Invite("Beto Dias", "menu")), true, "o menu passa")
+eq(#G.invites, 2, "os dois sairam")
+-- ligado depois de o convite entrar na fila
+old, svc.inviteDelay = nil, 5
+eq(select(1, Group.Invite("Caio Luz", "pedido")), true, "sem addon antigo: agenda")
+old = "ProEnchanters"
+T.advance(6)
+eq(#G.invites, 2, "confere de novo na hora de sair")
+old, svc.inviteDelay = "DisenchanterPlus", 0
+ok(Group.InviteWord("Dora Reis", "inv"), "o de desencantar nao atrapalha")
+C_AddOns = nil
+Group.SetAuto(false)
 
 -- 7. chaves que se excluem ------------------------------------------------------------------
 local works = 0

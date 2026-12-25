@@ -11,7 +11,7 @@ function ItemLocation:CreateFromBagAndSlot(bag, slot) return { bag = bag, slot =
 C_Item.GetItemGUID = function(loc) return T.bags[loc.bag][loc.slot].guid end
 local worn, usable, inSet, tips, tipCalls = {}, true, {}, {}, 0
 function GetInventoryItemLink(_, slot) return worn[slot] end
-C_Item.IsUsableItem = function() return usable end
+C_Item.IsUsableItem = function(link) if link == T.items[900].link then return true end return usable end
 local function SetInfo(bag, slot) return inSet[bag .. ":" .. slot] or false, "Tanque" end
 C_Container.GetContainerItemEquipmentSetInfo = SetInfo
 ITEM_DISENCHANT_NOT_DISENCHANTABLE = "Cannot be disenchanted"
@@ -169,6 +169,10 @@ g.enchanted = false is(nil, { enchant = 1900 }, nil, "ok nil", "12: desligada") 
 worn[5] = T.items[901].link
 local x = is(nil, nil, nil, "fora melhor_que_o_seu", "13: 60 contra 30") eq(x, T.items[901].link, "13: diz a peca vestida")
 is(nil, nil, 10, "ok nil", "13: comprada passa") is({ ilvl = 30 }, nil, nil, "ok nil", "13: igual nao e melhor")
+do      -- cliente em que a pergunta nao serve para equipamento: nem a vestida responde "pode": protege
+    local old = C_Item.IsUsableItem C_Item.IsUsableItem = function() return false end
+    is(nil, nil, nil, "fora melhor_que_o_seu", "13: resposta sem valor protege") C_Item.IsUsableItem = old
+end
 usable = false is(nil, nil, nil, "ok nil", "13: nao posso usar") is({ minLevel = 63 }, nil, nil, "fora melhor_que_o_seu", "13: uso em 3 niveis")
 is({ minLevel = 66 }, nil, nil, "ok nil", "13: longe demais") usable = T.SECRET is(nil, nil, nil, "fora melhor_que_o_seu", "13: secreto protege") usable = true
 worn[5] = nil x = is(nil, nil, nil, "fora melhor_que_o_seu", "13: lugar vazio") eq(x, nil, "13: sem peca vestida")

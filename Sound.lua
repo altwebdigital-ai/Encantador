@@ -323,7 +323,16 @@ NS.OnLogin(function()
     end
 end)
 
-NS.Slash("afk", function()
+-- "/enc afk 40": liga ja com esse volume
+NS.Slash("afk", function(arg)
+    local volume = tonumber((tostring(arg or ""):match("%d+")))
+    if volume then
+        Settings().afkVolume = math.max(1, math.min(100, volume))
+        NS.Emit("OPCAO", "sound", "afkVolume")
+        if Sound.AfkOn() then Sound.Afk(false) end
+        Sound.Afk(true)
+        return
+    end
     Sound.Afk(not Sound.AfkOn())
 end, "liga ou desliga o som AFK")
 

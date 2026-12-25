@@ -27,7 +27,7 @@ local function Fakes(ns)
     ns.People = {
         Key = function(name)
             if type(name) ~= "string" or name == "" then return nil end
-            return (strtrim(name:gsub("%-.*$", ""):gsub("%s+", " ")):lower())
+            return strtrim((name:gsub("%-.*$", ""):gsub("%s+", " "))):lower()
         end,
         Me = function() return "azr teste" end,
         Display = function(name) return name end,
@@ -169,7 +169,12 @@ ok(s ~= o and s.key == "ana souza", "Ana Souza e outra pessoa")
 ok(ask("ANA SOUZA", "x", {}) == s, "maiuscula nao cria outro")
 eq(Orders.Find("Ana"), nil, "duas Anas: nao adivinha")
 ok(Orders.Find("Ana Souza") == s and Orders.Find("ana silva") == o, "nome inteiro acha")
-ok(ask("Beto Lima", "x", {}) == Orders.Find("Beto"), "um Beto so: acha pelo primeiro nome")
+local beto = ask("Beto Lima", "x", {})
+eq(Orders.Find("Beto"), nil, "um Beto so: ainda pode ser outra pessoa, nao liga sozinho")
+ok(Orders.Maybe("Beto") == beto and Orders.Maybe("Ana") == nil and Orders.Maybe("Beto Lima") == beto, "Maybe: palpite pra perguntar")
+local solo = Orders.Ensure("Beto", "troca")
+ok(solo ~= beto and solo.key == "beto", "troca de um Beto: registro separado")
+Orders.Remove("beto")
 eq(Orders.Request({ name = "Azr Teste", text = "lf ench" }), nil, "eu mesmo nao viro cliente")
 eq(Orders.Request({ name = T.SECRET, text = "a" }), nil, "nome secreto")
 eq(Orders.Request("x"), nil, "lixo")
@@ -427,11 +432,31 @@ eq(Orders.Selected().key, "alvo bom", "e escolhe")
 NS.RunSlash("pedido Nova Pessoa")
 eq(Orders.Selected().key, "nova pessoa", "/enc pedido")
 
--- so o primeiro nome, depois o nome inteiro
+-- o grupo (ou a troca) so mostra "Ana": com duas Anas nenhuma e escolhida
+Fresh()
+local a1, a2 = Orders.Ensure("Ana Silva", "chat"), Orders.Ensure("Ana Souza", "chat")
+W.group = { ["ana silva"] = true, ["ana souza"] = true }     -- Has compara pelo primeiro nome
+NS.Group.Members = function() return { ana = "Ana" } end
+NS.Emit("GRUPO")
+ok(not a1.joined and not a2.joined, "ambiguo: ninguem entrou")
+NS.Group.Members = function() return { ["ana souza"] = "Ana Souza" } end
+W.group = { ["ana souza"] = true }
+NS.Emit("GRUPO")
+ok(a2.joined and not a1.joined, "nome inteiro decide")
+NS.Group.Members, W.group = nil, {}
+Fresh()
+o = Orders.Ensure("Ana Silva", "manual") Orders.Start(o.key, "manual")
+NS.Ledger.Add({ kind = "pagamento", src = "troca:1-1", key = "ana", name = "Ana", copper = 50000 })
+eq(o.paid, 0, "ouro de uma Ana sem sobrenome nao vai pra Ana Silva")
+NS.Ledger.Add({ kind = "pagamento", src = "troca:1-2", key = "ana silva", name = "Ana Silva", copper = 300 })
+eq(o.paid, 300, "com o nome inteiro vai")
+
+-- so o primeiro nome, depois o nome inteiro: pode ser outra Ana, nao junta
 Fresh()
 o = Orders.Ensure("Ana", "troca")
-ok(Orders.Ensure("Ana Silva", "grupo") == o and o.name == "Ana Silva", "ganha o nome inteiro pra sussurrar")
-ok(Orders.Get("ana silva") == o, "e acha pela chave nova")
+local silva = Orders.Ensure("Ana Silva", "grupo")
+ok(silva ~= o and o.name == "Ana" and silva.name == "Ana Silva", "registros separados")
+ok(Orders.Get("ana silva") == silva and Orders.Get("ana") == o, "cada um pela sua chave")
 ok(Orders.Ensure("Ana Souza", "grupo") ~= o, "outra Ana nao cai no pedido dela")
 
 -------------------------------------------------------------------------------

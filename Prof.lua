@@ -1066,6 +1066,10 @@ local function ShortEffect(description, effect, english, guess)
             parts[i] = Amount(p.n) .. " " .. p.stat.short
             out.stats[i] = { word = p.stat.word, value = p.n.value, pct = p.n.pct }
         end
+        -- "Superior Defense" da 70 de armadura: no chat pedem "70 def" e "70 armor"
+        if picks[1].stat.word == "defense" and #picks == 1 and (" " .. s .. " "):find(" armor ", 1, true) then
+            out.stats[2] = { word = "armor", value = picks[1].n.value, pct = picks[1].n.pct }
+        end
         out.short = table.concat(parts, " ")
         out.value = picks[1].n.value
         return out

@@ -15,7 +15,7 @@ DoEmote = function(token, name) emotes[#emotes + 1] = token .. ":" .. tostring(n
 local function Fakes(ns)
     local function Key(name)
         if type(name) ~= "string" or name == "" then return nil end
-        return (strtrim(name:gsub("%s+", " ")):lower())
+        return strtrim((name:gsub("%s+", " "))):lower()
     end
     ns.People = { Key = Key, Me = function() return W.me end, Display = function(n) return n end,
         Same = function(a, b) return Key(a) ~= nil and Key(a) == Key(b) end }

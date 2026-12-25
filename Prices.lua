@@ -10,10 +10,16 @@
 -- E por cima: item que o vendedor NPC vende nunca vale mais que o preco do NPC
 -- (fonte "vendedor"). Esse preco vem da janela do vendedor que o jogador abriu
 -- ou do Auctionator; nada e inventado.
+-- Fonte com 72 h ou mais (ou sem idade) so vale se nenhuma for mais nova.
 -- Tudo em cobre. Get = quanto da pra vender; Buy = quanto custa comprar agora.
 --
+-- Um anuncio caro sozinho nao vira valor: a leitura propria nunca passa de 1,5x
+-- a referencia nova (fonte "limitado"). Sem referencia, preco velho ou visto em
+-- menos de 5 unidades aparece na tela, mas Prices.Doubt avisa que ele nao serve
+-- pra decidir uma COMPRA.
+--
 -- Salvo (conta): prices.manual[id] = cobre
---                prices.seen["Reino-Faccao"][id] = { cobre, hora do servidor }
+--                prices.seen["Reino-Faccao"][id] = { cobre, hora do servidor, unidades a venda }
 --                prices.vendor[id] = cobre por unidade no NPC
 
 local ADDON, NS = ...
@@ -37,7 +43,11 @@ NS.Defaults("prices", {
 local floor, max, min, huge = math.floor, math.max, math.min, math.huge
 local CALLER = "Encantador"
 local FRESH_HOURS = 24          -- leitura propria "fresca"
-local BAIT_HOURS = 72           -- Mercador mais velho que isto nao serve de referencia
+local STALE_HOURS = 72          -- mais velho que isto nao serve de referencia nem pra comprar
+local CAP = 1.5                 -- a leitura propria vale no maximo isto x a referencia
+local FEW_UNITS = 5             -- menos que isto a venda, sem referencia: preco nao provado
+local MANY_UNITS = 20           -- com isto a venda, preco baixo e queda, nao isca...
+local ABSURD = 0.10             -- ...a menos que passe de 90% de queda
 local MEMO_SECONDS = 5
 local MEMO_MAX = 2000
 local RETRY_SECONDS = 60        -- fonte que deu erro descansa
@@ -268,20 +278,20 @@ local function Seen(create)
     return seen[key]
 end
 
--- registro salvo -> preco, hora (nil se torto)
+-- registro salvo -> preco, hora, unidades (nil se torto)
 local function Read(entry)
     if type(entry) ~= "table" then return nil end
     local price = Positive(entry[1])
     if not price then return nil end
-    return price, Num(entry[2]) or 0
+    return price, Num(entry[2]) or 0, Positive(entry[3])
 end
 
 local function Own(id)
     local seen = Seen(false)
     if not seen then return nil end
-    local price, t = Read(seen[id])
+    local price, t, units = Read(seen[id])
     if not price then return nil end
-    return price, max(0, (NS.Now() - t) / 3600)
+    return price, max(0, (NS.Now() - t) / 3600), units
 end
 
 local function TrimSeen(seen)
@@ -295,40 +305,52 @@ local function TrimSeen(seen)
     for i = 1, SEEN_DROP do seen[list[i].id] = nil end
 end
 
--- A leitura e isca? (muito abaixo do que o Mercador ou o Auctionator conhecem)
-local function IsBait(id, unit)
-    local reference
+local function Fresh(age) return age ~= nil and age < STALE_HOURS end
+
+-- Quanto outra fonte NOVA diz que o item vale, e se ela e independente: o
+-- Auctionator e o aux leem as mesmas buscas que nos, entao podem so repetir o
+-- mesmo anuncio solitario. nil = nenhuma.
+local function Reference(id)
     local m = Mercador(id)
-    if m and m.sell and m.age and m.age < BAIT_HOURS then
-        reference = m.sell
-    else
-        reference = AuctionatorPrice(id)
-    end
-    return reference ~= nil and unit < reference * BaitPct() / 100
+    if m and m.sell and Fresh(m.age) then return m.sell, true end
+    local price, age = AuctionatorPrice(id)
+    if price and Fresh(age) then return price, false end
+    price, age = AuxPrice(id)
+    if price and Fresh(age) then return price, false end
 end
 
+-- A leitura e isca? Muito abaixo da referencia nova e sem volume que explique.
+local function IsBait(id, unit, units)
+    local reference = Reference(id)
+    if not reference or unit >= reference * BaitPct() / 100 then return false end
+    return not (units and units >= MANY_UNITS and unit >= reference * ABSURD)
+end
+
+local function Few(units) return (units or 0) < FEW_UNITS end
+
 -- averaged = preco ja medio por profundidade: dispensa a trava de isca
-local function Store(rawID, rawUnit, averaged)
-    local id, unit = ID(rawID), Num(rawUnit)
+local function Store(rawID, rawUnit, averaged, rawUnits)
+    local id, unit, units = ID(rawID), Num(rawUnit), Positive(rawUnits)
     unit = unit and floor(unit) or 0
     if not id or unit < 1 then return false end
-    if not averaged and IsBait(id, unit) then return false end
+    if not averaged and IsBait(id, unit, units) then return false end
     local seen, now = Seen(true), NS.Now()
-    local old, t = Read(seen[id])
+    local old, t, oldUnits = Read(seen[id])
     local recent = old and now >= t and now - t < KEEP_LOWER
     -- a menor continua valendo, com a hora DELA: passados os 10 min, sai
     if recent and unit > old then return true end
     local isNew = seen[id] == nil
-    seen[id] = { unit, now }
+    seen[id] = { unit, now, units }
     if isNew then TrimSeen(seen) end
     ClearMemo(id)
-    if old ~= unit or now - t >= FRESH_HOURS * 3600 then Changed(id) end
+    if old ~= unit or now - t >= FRESH_HOURS * 3600 or Few(oldUnits) ~= Few(units) then Changed(id) end
     return true
 end
 
--- Grava o menor preco unitario visto agora na AH. false = recusado.
-function Prices.Record(itemID, unitPrice)
-    return Store(itemID, unitPrice, false)
+-- Grava o menor preco unitario visto agora na AH e quantas unidades havia a
+-- venda (sem o numero, vale como "poucas"). false = recusado.
+function Prices.Record(itemID, unitPrice, units)
+    return Store(itemID, unitPrice, false, units)
 end
 
 -------------------------------------------------------------------------------
@@ -411,62 +433,97 @@ NS.On("MERCHANT_UPDATE", function() NS.Debounce("prices.vendedor", 0.3, ReadMerc
 -------------------------------------------------------------------------------
 -- Consulta
 -------------------------------------------------------------------------------
+-- A melhor fonte de fora ou leitura velha: a primeira NOVA na ordem; se todas
+-- sao velhas, a menos velha.
+local function Outside(id, toBuy, own, ownAge, ownUnits)
+    local list = {}
+    local function Add(price, source, age, units)
+        if price then list[#list + 1] = { price = price, source = source, age = age, units = units } end
+    end
+    local m = Mercador(id)
+    if m then Add(toBuy and m.buy or m.sell, "mercador", m.age, m.quantity) end
+    local price, age = AuctionatorPrice(id)
+    Add(price, "auctionator", age)
+    price, age = AuxPrice(id)
+    Add(price, "aux", age)
+    Add(own, "antigo", ownAge, ownUnits)
+    local best
+    for _, r in ipairs(list) do
+        if Fresh(r.age) then
+            -- a nossa leitura viu poucas: a fonte que nao conta unidades nao prova nada
+            if r.source ~= "mercador" and own and Fresh(ownAge) and Few(ownUnits) then r.doubt = "pouco" end
+            return r
+        end
+        if not best or (r.age and (not best.age or r.age < best.age)) then best = r end
+    end
+    if best then best.doubt = "velho" end
+    return best
+end
+
+-- { price, source, age, units, doubt = "velho" | "pouco" | nil } ou nil
 local function Resolve(id, toBuy)
     local manual = Prices.Manual(id)
-    if manual then return manual, "manual", 0 end
+    if manual then return { price = manual, source = "manual", age = 0 } end
 
-    local price, source, age
-    local own, ownAge = Own(id)
-    if own and ownAge < FRESH_HOURS then price, source, age = own, "scan", ownAge end
-    if not price then
-        local m = Mercador(id)
-        local p = m and (toBuy and m.buy or m.sell) or nil
-        if p then price, source, age = p, "mercador", m.age end
+    local r
+    local own, ownAge, ownUnits = Own(id)
+    if own and ownAge < FRESH_HOURS then
+        r = { price = own, source = "scan", age = ownAge, units = ownUnits }
+        local reference, independent = Reference(id)
+        if not independent and Few(ownUnits) then r.doubt = "pouco" end
+        if reference and not toBuy and own > reference * CAP then
+            r.price, r.source = max(1, floor(reference * CAP)), "limitado"
+        end
+    else
+        r = Outside(id, toBuy, own, ownAge, ownUnits)
     end
-    if not price then
-        local p, a = AuctionatorPrice(id)
-        if p then price, source, age = p, "auctionator", a end
-    end
-    if not price then
-        local p, a = AuxPrice(id)
-        if p then price, source, age = p, "aux", a end
-    end
-    if not price and own then price, source, age = own, "antigo", ownAge end
 
     local vendor = On("useVendor") and Prices.Vendor(id) or nil
-    if vendor and (not price or vendor < price) then return vendor, "vendedor", 0 end
-    return price, source, age
+    if vendor and (not r or vendor < r.price) then
+        -- o NPC so diz o maximo que alguem pagaria: nao prova que se vende por isso
+        return { price = vendor, source = "vendedor", age = 0, doubt = not r and "pouco" or r and r.doubt or nil }
+    end
+    return r
 end
 
 local function Ask(itemID, toBuy)
     local id = ID(itemID)
     if not id then return nil end
     local cell, slot = Memo(id), toBuy and "buy" or "sell"
-    if cell[slot] == nil then
-        local price, source, age = Resolve(id, toBuy)
-        cell[slot] = price and { price, source, age } or false
-    end
-    local hit = cell[slot]
-    if not hit then return nil end
-    return hit[1], hit[2], hit[3]
+    if cell[slot] == nil then cell[slot] = Resolve(id, toBuy) or false end
+    return cell[slot] or nil
 end
 
 -- Quanto da pra vender: preco, fonte, idade em horas (idade nil = desconhecida)
 function Prices.Get(itemID)
-    return Ask(itemID, false)
+    local r = Ask(itemID, false)
+    if r then return r.price, r.source, r.age end
 end
 
 -- Quanto custa comprar agora: mesmos retornos (no Mercador, o menor listado)
 function Prices.Buy(itemID)
-    return Ask(itemID, true)
+    local r = Ask(itemID, true)
+    if r then return r.price, r.source, r.age end
 end
 
--- Tudo que se sabe: { price, source, age, salesPerDay, quantity, stockDays }.
--- Giro e estoque vem do Mercador, seja qual for a fonte do preco.
+-- Por que o preco de venda (ou o convertido) nao serve pra decidir uma compra:
+-- "velho" (72 h ou mais, ou idade desconhecida), "pouco" (menos de 5 unidades
+-- vistas e nenhuma referencia nova e independente). nil = serve, ou nao ha preco.
+function Prices.Doubt(itemID)
+    local r = Ask(itemID, false)
+    if r then return r.doubt end
+    local c = NS.Mats.Convert(itemID)
+    r = c and Ask(c.to, false)
+    return r and r.doubt or nil
+end
+
+-- Tudo que se sabe: { price, source, age, listed, doubt, salesPerDay, quantity,
+-- stockDays }. listed = unidades a venda na fonte que deu o preco (nil = ela nao
+-- diz). Giro e estoque (quantity) vem do Mercador, seja qual for a fonte.
 function Prices.Info(itemID)
-    local price, source, age = Prices.Get(itemID)
-    if not price then return nil end
-    local out = { price = price, source = source, age = age }
+    local r = Ask(itemID, false)
+    if not r then return nil end
+    local out = { price = r.price, source = r.source, age = r.age, listed = r.units, doubt = r.doubt }
     local m = Mercador(ID(itemID))
     if m then
         out.salesPerDay, out.quantity, out.stockDays = m.salesPerDay, m.quantity, m.stockDays
@@ -523,7 +580,7 @@ end
 -------------------------------------------------------------------------------
 local SOURCE_LABEL = {
     manual = "manual", scan = "sua leitura", mercador = "Mercador", auctionator = "Auctionator",
-    aux = "auxForever", antigo = "leitura antiga", vendedor = "vendedor", convertido = "convertido",
+    aux = "auxForever", antigo = "leitura antiga", limitado = "leitura limitada", vendedor = "vendedor", convertido = "convertido",
 }
 local BY_DAY = { auctionator = true, aux = true }     -- estas so sabem a idade em dias
 
@@ -655,10 +712,10 @@ local function CaptureSet()
     return set
 end
 
-local pass      -- leitura em andamento: { rows, at, low = { [id] = menor preco } }
+local pass      -- em andamento: { rows, at, low = { [id] = menor preco }, units = { [id] = a venda } }
 
 local function Commit(p)
-    for id, unit in pairs(p.low) do Store(id, unit, false) end
+    for id, unit in pairs(p.low) do Store(id, unit, false, p.units[id]) end
 end
 
 local function Step(p)
@@ -670,7 +727,10 @@ local function Step(p)
         local id = type(key) == "table" and not NS.IsSecret(key) and ID(key.itemID) or nil
         if id and set[id] then
             local unit = Positive(row.minPrice)
-            if unit and (not p.low[id] or unit < p.low[id]) then p.low[id] = unit end
+            if unit then
+                if not p.low[id] or unit < p.low[id] then p.low[id] = unit end
+                p.units[id] = (p.units[id] or 0) + (Positive(row.totalQuantity) or 0)
+            end
         end
     end
     p.at = last
@@ -690,7 +750,7 @@ local function ReadBrowse()
     if not (C_AuctionHouse and C_AuctionHouse.GetBrowseResults) then return end
     local ok, rows = pcall(C_AuctionHouse.GetBrowseResults)
     if not ok or type(rows) ~= "table" or NS.IsSecret(rows) then return end
-    pass = { rows = rows, at = 0, low = {} }
+    pass = { rows = rows, at = 0, low = {}, units = {} }
     Step(pass)
 end
 NS.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", ReadBrowse)
@@ -714,13 +774,14 @@ local function ReadCommodity(_, rawID)
         end
     end
     table.sort(offers, function(a, b) return a[1] < b[1] end)
-    local units, sum = 0, 0
+    local units, sum, listed = 0, 0, 0
+    for _, offer in ipairs(offers) do listed = listed + offer[2] end
     for _, offer in ipairs(offers) do
         local take = min(offer[2], DEPTH_UNITS - units)
         units, sum = units + take, sum + take * offer[1]
         if units >= DEPTH_UNITS then break end
     end
-    if units > 0 then Store(id, sum / units, true) end
+    if units > 0 then Store(id, sum / units, true, listed) end
 end
 NS.On("COMMODITY_SEARCH_RESULTS_UPDATED", ReadCommodity)
 
@@ -749,6 +810,7 @@ NS.Locale.Add({
     ["manual"] = "manual",
     ["sua leitura"] = "your reading",
     ["leitura antiga"] = "old reading",
+    ["leitura limitada"] = "capped reading",
     ["vendedor"] = "vendor",
     ["convertido"] = "converted",
     ["idade desconhecida"] = "unknown age",

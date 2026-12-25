@@ -254,6 +254,17 @@ end
 -------------------------------------------------------------------------------
 local afterCombat = {}
 
+-- Um dos tres add-ons que o Encantador substitui esta rodando agora? -> nome ou nil
+local OLD = { "Enchanting4Ever", "ProEnchanters", "DisenchanterPlus" }
+function NS.OldAddon(any)
+    local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+    if type(loaded) ~= "function" then return nil end
+    for i = 1, any and 3 or 2 do            -- o DisenchanterPlus nao fala com ninguem
+        local ok, on = pcall(loaded, OLD[i])
+        if ok and on then return OLD[i] end
+    end
+end
+
 function NS.InCombat()
     return InCombatLockdown ~= nil and InCombatLockdown() == true
 end

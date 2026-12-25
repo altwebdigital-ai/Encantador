@@ -373,6 +373,7 @@ end
 -- Botoes de essencia, no suporte do Convert (seguro: so fora de combate)
 -------------------------------------------------------------------------------
 local skins = {}
+local FIRST = 10             -- os botoes 1 a 10 sao da tela Converter
 
 local function ConvertLabel(e)
     if e.take > e.give then return NS.T("%d menores viram %d maior", e.take, e.give) end
@@ -387,7 +388,7 @@ local function RefreshConvert(shown)
     local holder = Do("Convert", "Holder")
     if type(holder) ~= "table" then return end
     for i = 1, max(n, #skins) do
-        local e, b = i <= n and rows[i] or nil, Do("Convert", "Button", i)
+        local e, b = i <= n and rows[i] or nil, Do("Convert", "Button", FIRST + i)
         if b and not skins[i] then
             local skin = NS.Kit.Button(holder, "", CONVERT_W, CONVERT_H)
             skin:SetPoint("TOPLEFT", 0, -(i - 1) * (CONVERT_H + 4))
@@ -407,7 +408,7 @@ local function RefreshConvert(shown)
             skins[i]:SetShown(e ~= nil)
             if e then skins[i]:SetLabel(ConvertLabel(e)) end
         end
-        Do("Convert", "Assign", i, e and e.id or nil)
+        Do("Convert", "Assign", FIRST + i, e and e.id or nil)
     end
     if n > 0 then
         holder:SetSize(CONVERT_W, n * (CONVERT_H + 4))

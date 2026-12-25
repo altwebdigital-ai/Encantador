@@ -42,9 +42,14 @@ local DEFAULTS = {
     list = {},              -- [chave] = { id, ilvl, suffix, max, name, quality, added, src }
     bought = {},            -- compras, da mais velha pra mais nova
     lastScan = {},          -- { t, seen, found, mode, pages }
-    mailSeen = false,       -- este cliente avisa quando a caixa de correio abre
 }
 NS.Defaults("ah", DEFAULTS)
+-- Contas da sessao, por personagem: sobrevivem ao /reload, zeram no login.
+NS.Defaults("ahSessao", {
+    spent = 0,              -- cobre gasto em compras confirmadas
+    skip = {},              -- [auctionID] = true: nao oferecer mais
+    unsure = {},            -- [auctionID] = lance sem confirmacao (doubt = conta no orcamento)
+}, true)
 
 local floor, max, min, huge = math.floor, math.max, math.min, math.huge
 local WEAPON, ARMOR = 2, 4
@@ -59,7 +64,7 @@ local MAX_DROPS = 5
 local OLD_PRICE = 72                    -- horas
 local LIST_MAX, BOUGHT_MAX = 500, 500
 local LAST_WORN_SLOT = 19
-local MAIL_GRACE = 10                   -- segundos: a bolsa pode mudar depois de fechar o correio
+local MAIL_GRACE = 3                    -- segundos: a bolsa pode mudar depois de fechar o correio
 local KEEP_DAYS = 30 * 24 * 3600
 local EPSILON = 1e-9
 
@@ -74,7 +79,7 @@ local S = {
     rows = {}, byKey = {}, found = 0, done = 0, total = 0, pages = 0, kind = nil,
     job = nil, check = nil, quote = nil, buy = nil, next = nil, ticker = nil,
     listRows = {}, absent = {},
-    spent = 0, doubt = 0, skip = {}, unsure = {},
+    rowOf = {},             -- [auctionID] = linha do lance (so desta carga)
 }
 
 -------------------------------------------------------------------------------
@@ -123,6 +128,40 @@ local function On(key)
     local v = Sec()[key]
     if type(v) ~= "boolean" then return DEFAULTS[key] end
     return v
+end
+
+local function Session()
+    local char = NS.Char()
+    if type(char.ahSessao) ~= "table" then char.ahSessao = {} end
+    local s = char.ahSessao
+    if type(s.skip) ~= "table" then s.skip = {} end
+    if type(s.unsure) ~= "table" then s.unsure = {} end
+    s.spent = max(0, Num(s.spent) or 0)
+    return s
+end
+
+-- Lance mandado e nunca confirmado, ou nil (registro torto nao conta).
+local function Unsure(auctionID)
+    local bid = Session().unsure[auctionID]
+    if type(bid) ~= "table" or not Positive(bid.price) or not ID(bid.id) then return nil end
+    bid.auctionID = auctionID
+    return bid
+end
+
+-- Ouro que pode ter saido sem a AH confirmar.
+local function Doubt()
+    local sum = 0
+    for auctionID in pairs(Session().unsure) do
+        local bid = Unsure(auctionID)
+        if bid and bid.doubt ~= false then sum = sum + bid.price end
+    end
+    return sum
+end
+
+local function Skipped(auctionID)
+    if Session().skip[auctionID] then return true end
+    local bid = Unsure(auctionID)
+    return bid ~= nil and bid.doubt ~= false
 end
 
 local function AH() return _G.C_AuctionHouse end
@@ -295,18 +334,25 @@ end
 -------------------------------------------------------------------------------
 -- Maior preco que ainda respeita lucro, retorno e preco maximos (nil = nenhum)
 local function Ceiling(e)
-    if not e or not e.complete then return nil end
-    local pay = min(e.net - Opt("minProfit"), floor(e.net * 100 / (100 + Opt("minROI"))))
+    if not e or not e.safeComplete then return nil end
+    local pay = min(e.safe - Opt("minProfit"), floor(e.safe * 100 / (100 + Opt("minROI"))))
     if Opt("maxPrice") > 0 then pay = min(pay, Opt("maxPrice")) end
     pay = floor(pay)
     return pay > 0 and pay or nil
 end
 
--- Regras 1 a 4 da spec 1.4. nil = passa; senao o motivo.
-local function Broken(price, net, complete, loss, listMax)
-    if not complete then return "sem_preco" end
+local function Pays(price, net)
     local profit = net - price
-    if profit < Opt("minProfit") or profit * 100 < Opt("minROI") * price - EPSILON then return "prejuizo" end
+    return profit >= Opt("minProfit") and profit * 100 >= Opt("minROI") * price - EPSILON
+end
+
+-- Regras 1 a 4 da spec 1.4. nil = passa; senao o motivo. So conta material com
+-- preco que serve pra comprar (DE.Expected.safe): na duvida, nao recomenda.
+local function Broken(price, e, loss, listMax)
+    local doubt = e.doubt and (e.doubt == "velho" and "preco_velho" or "preco_fraco")
+    if not e.complete then return "sem_preco" end
+    if not e.safeComplete then return doubt or "sem_preco" end
+    if not Pays(price, e.safe) then return doubt and Pays(price, e.net) and doubt or "prejuizo" end
     if Opt("maxPrice") > 0 and price > Opt("maxPrice") then return "caro" end
     if listMax and listMax > 0 and price > listMax then return "caro" end
     if (loss or 1) > Opt("maxLoss") / 100 + EPSILON then return "risco" end
@@ -337,7 +383,7 @@ local function Reprice(row)
     if row.price and row.expected then
         row.profit = row.net - row.price
         row.roi = row.profit * 100 / row.price
-        row.loss, row.worst = NS.DE.Risk(row.item, row.price)
+        row.loss, row.worst = NS.DE.Risk(row.item, row.price, true)
     else
         row.profit, row.roi, row.loss, row.worst = nil, nil, nil, nil
     end
@@ -347,7 +393,8 @@ local function Valuate(row)
     local can = NS.DE.CanDisenchant(row.item)
     local e = can and NS.DE.Expected(row.item) or nil
     row.expected = e
-    row.value, row.net, row.complete = e and e.value, e and e.net, e ~= nil and e.complete
+    -- a conta da linha e a da compra; sem ela, mostra a estimativa (que nao passa)
+    row.value, row.net, row.complete = e and e.value, e and (e.safeComplete and e.safe or e.net), e ~= nil and e.complete
     row.samples, row.uncertain, row.age = e and e.samples or 0, e ~= nil and e.uncertain == true, e and e.age
     row.old = row.age ~= nil and row.age > OLD_PRICE
     row.maxPay = Ceiling(e)
@@ -462,7 +509,7 @@ local function Judge(row, entry)
     elseif not row.price then
         reason = row.recheck and "conferir" or "sem_leilao"
     else
-        reason = Broken(row.price, row.net, row.complete, row.loss, row.max) or Slow(row.expected)
+        reason = Broken(row.price, row.expected, row.loss, row.max) or Slow(row.expected)
     end
     row.reason = reason
     return reason == nil or reason == "conferir"
@@ -558,7 +605,7 @@ end
 
 local function BuildCandidates()
     C.dirty = false
-    local cap = NS.DE.BestCase({ 2, 3, 4 })
+    local cap = NS.DE.BestCase({ 2, 3, 4 }, true)
     for id in pairs(C.rows) do
         if not C.raw[id] then C.rows[id] = nil end
     end
@@ -639,11 +686,17 @@ local function AuctionatorScanning()
     return state ~= nil and NS.Plain(state.InProgress) == true
 end
 
-local function HasMatPrice()
+-- Por que os precos de material nao deixam procurar, ou nil.
+local function MatPriceProblem()
+    local any = false
     for _, id in ipairs(NS.Mats.All()) do
-        if NS.Prices.Get(id) then return true end
+        if NS.Prices.Get(id) then
+            if not NS.Prices.Doubt(id) then return nil end
+            any = true
+        end
     end
-    return false
+    if any then return NS.T("os preços de material são velhos ou de poucos leilões: clique em Ler preços primeiro") end
+    return NS.T("sem preço de material: clique em Ler preços primeiro")
 end
 
 -- skip = { ready = , prices = } dispensa aquela conferencia
@@ -656,9 +709,7 @@ local function Blocked(skip)
     if AuctionatorScanning() then return NS.T("o Auctionator está lendo a AH inteira: espere ele terminar") end
     if not (skip and skip.ready) and not SystemReady() then return NS.T("a AH está ocupada: clique de novo em 1 segundo") end
     if S.buy then return NS.T("esperando a AH confirmar a compra") end
-    if not (skip and skip.prices) and not HasMatPrice() then
-        return NS.T("sem preço de material: clique em Ler preços primeiro")
-    end
+    if not (skip and skip.prices) then return MatPriceProblem() end
 end
 
 function Scan.CanSearch()
@@ -1026,7 +1077,10 @@ local function StartFull(note)
     if not (On("q2") or On("q3") or On("q4")) or not (On("weapon") or On("armor")) then
         return Refuse("marque pelo menos uma qualidade e um tipo de item")
     end
-    local cap = NS.DE.BestCase(qualities)
+    local cap = NS.DE.BestCase(qualities, true)
+    if cap <= 0 and NS.DE.BestCase(qualities) > 0 then
+        return Refuse("os preços de material são velhos ou de poucos leilões: clique em Ler preços primeiro")
+    end
     if cap <= 0 then return Refuse("sem preço de material: clique em Ler preços primeiro") end
     local rows, byKey = S.rows, S.byKey
     ClearRows()
@@ -1213,7 +1267,8 @@ end
 -- Conferir (1o clique)
 -------------------------------------------------------------------------------
 local REASON = {
-    sem_preco = "falta preço de material", prejuizo = "não dá o lucro mínimo", caro = "acima do preço máximo",
+    sem_preco = "falta preço de material", preco_velho = "preço de material velho: clique em Ler preços",
+    preco_fraco = "preço de material visto em poucos leilões", prejuizo = "não dá o lucro mínimo", caro = "acima do preço máximo",
     risco = "risco acima do limite", giro = "o material vende pouco", estoque = "o material demora para vender",
     filtro = "qualidade ou tipo desligado", carregando = "carregando", nao_desencanta = "não pode ser desencantado",
     sem_leilao = "nenhum à venda agora", conferir = "confira o próximo", nao_visto = "ainda não procurado",
@@ -1251,7 +1306,7 @@ local function Offers(key, id)
         local price, auctionID = x and Positive(x.buyoutAmount), x and Num(x.auctionID)
         local link = x and Text(x.itemLink)
         local linkID = link and NS.ItemIDFrom(link)
-        if x and not mine and price and auctionID and not S.skip[auctionID] and (not link or linkID == id) then
+        if x and not mine and price and auctionID and not Skipped(auctionID) and (not link or linkID == id) then
             if Num(x.quantity) ~= 1 then
                 grouped = grouped + 1
             else
@@ -1278,9 +1333,9 @@ local function TryOffer(row, offer)
     item.ilvl = offer.ilvl
     local e = NS.DE.Expected(item)
     if not e then return "nao_desencanta" end
-    local loss, worst = NS.DE.Risk(item, offer.price)
+    local loss, worst = NS.DE.Risk(item, offer.price, true)
     local entry = EntryOf(row)
-    return Broken(offer.price, e.net, e.complete, loss, entry and entry.max), e, loss, worst, item
+    return Broken(offer.price, e, loss, entry and entry.max), e, loss, worst, item
 end
 
 -- preco da linha mudou por uma conferencia ou compra
@@ -1311,7 +1366,7 @@ local function Decide(check, key)
             local now = clock()
             S.quote = {
                 row = row, auctionID = offer.auctionID, price = offer.price, link = offer.link or row.link, ilvl = offer.ilvl,
-                net = e.net, profit = e.net - offer.price, roi = (e.net - offer.price) * 100 / offer.price,
+                net = e.safe, profit = e.safe - offer.price, roi = (e.safe - offer.price) * 100 / offer.price,
                 loss = loss, worst = worst, key = key, at = now, ["until"] = now + Opt("quoteSeconds"),
             }
             Say("comprar por %s (lucro estimado %s)", NS.Money(offer.price), NS.Money(S.quote.profit))
@@ -1439,7 +1494,7 @@ local function Purchases()
             p.cost, p.t = cost, min(now, Num(p.t) or 0)
             p.ilvl, p.suffix = Num(p.ilvl) or 0, Num(p.suffix) or 0
             p.link, p.char, p.guid = Text(p.link), Text(p.char) or "?", Text(p.guid) or ""
-            p.used, p.kept = p.used == true, p.kept == true or nil
+            p.used, p.kept, p.came = p.used == true, p.kept == true or nil, p.came == true or nil
             p.usedAt = Num(p.usedAt)
             if type(p.had) ~= "table" then p.had = {} end
             p.hadN = Num(p.hadN) or #p.had
@@ -1507,14 +1562,21 @@ local function LinkFits(p, link)
     return not info or p.ilvl <= 0 or info.ilvl == p.ilvl
 end
 
--- A compra chega pelo correio. Peca que apareceu com a caixa fechada veio de
--- saque, troca ou banco. So vale depois de provado que o cliente avisa.
+-- A compra chega pelo correio: so peca que aparece com a caixa aberta (ou logo
+-- depois) pode ser a comprada. Qualquer outra veio de saque, troca ou banco. Se
+-- o jogo nunca avisar do correio, nada e marcado: a peca so perde o atalho e
+-- passa pelas protecoes comuns.
 local mailOpen, mailClosedAt = false, nil
-local firstLook = true          -- entrou no jogo agora: nao da pra saber de onde veio
+local counts = {}               -- [id] = copias na ultima leitura (cliente sem guid)
+
+local function MailOpen()
+    if mailOpen then return true end
+    local f = _G.MailFrame
+    return type(f) == "table" and type(f.IsShown) == "function" and Ask(f.IsShown, f) == true
+end
 
 local function MayBeFromMail()
-    if firstLook or mailOpen or not On("mailSeen") then return true end
-    return mailClosedAt ~= nil and clock() - mailClosedAt < MAIL_GRACE
+    return MailOpen() or (mailClosedAt ~= nil and clock() - mailClosedAt < MAIL_GRACE)
 end
 
 -- Compra de outro personagem so vale depois de olhar o que ja havia aqui.
@@ -1548,10 +1610,11 @@ function Scan.Bought(entry)
         end
         return nil
     end
-    -- sem guid: pela contagem. As pecas mais novas (as ultimas) sao as compradas.
+    -- sem guid: pela contagem do que chegou com o correio aberto (p.came). As
+    -- pecas mais novas (as ultimas) sao as compradas.
     local open = {}
     for _, p in ipairs(list) do
-        if p.id == id and Open(p) and p.guid == "" and Mine(p) and LinkFits(p, entry.link) then open[#open + 1] = p end
+        if p.id == id and Open(p) and p.came and p.guid == "" and Mine(p) and LinkFits(p, entry.link) then open[#open + 1] = p end
     end
     if #open == 0 then return nil end
     -- chegaram = todas menos as que ja havia; so as soltas podem ser as compradas
@@ -1615,7 +1678,7 @@ function Scan.Forget(which)
     return true
 end
 
-function Scan.Spent() return S.spent end
+function Scan.Spent() return Session().spent end
 
 -- Pagina "Comprados": { cost, count, pending, pendingCost, profit }
 function Scan.Totals()
@@ -1666,10 +1729,17 @@ local function ClassifyArrivals()
             table.insert(waiting[p.id], p)
         end
     end
+    local fromMail, now = MayBeFromMail(), {}
     for id, list in pairs(waiting) do
+        now[id] = #Copies(id)
+        local arrived = fromMail and counts[id] and now[id] - counts[id] or 0
+        for _, p in ipairs(list) do
+            if arrived <= 0 then break end
+            if not p.came then p.came, arrived = true, arrived - 1 end
+        end
         for _, e in ipairs(Pieces(id)) do
             if Text(e.guid) and Text(e.link) then       -- sem link ainda: na proxima leitura
-                if MayBeFromMail() then
+                if fromMail then
                     Scan.Bought(e)
                 else
                     for _, p in ipairs(list) do
@@ -1679,15 +1749,15 @@ local function ClassifyArrivals()
             end
         end
     end
-    firstLook = false
+    counts = now
 end
 
-local function Remember(buy, how)
+local function Remember(bid, how)
     local list = Purchases()
     list[#list + 1] = {
-        t = NS.Now(), id = buy.row.id, ilvl = buy.ilvl, suffix = NS.DE.SuffixOf(buy.link), link = buy.link, cost = buy.price,
-        auctionID = buy.auctionID, char = Me(), had = buy.had, hadN = buy.hadN, seen = {}, guid = "", used = false,
-        name = buy.row.name, quality = buy.row.quality, net = buy.net, how = how,
+        t = NS.Now(), id = bid.id, ilvl = Num(bid.ilvl) or 0, suffix = NS.DE.SuffixOf(bid.link), link = Text(bid.link), cost = bid.price,
+        auctionID = bid.auctionID, char = Me(), had = Table(bid.had) or {}, hadN = Num(bid.hadN) or 0, seen = {}, guid = "", used = false,
+        name = Text(bid.name), quality = Num(bid.quality), net = Num(bid.net), how = how,
     }
     -- limite: sai primeiro o historico, nunca uma peca ainda esperando
     while #list > BOUGHT_MAX do
@@ -1695,6 +1765,7 @@ local function Remember(buy, how)
         for i, p in ipairs(list) do if not Open(p) then drop = i break end end
         table.remove(list, drop)
     end
+    ClassifyArrivals()          -- o que ja esta na bolsa agora nao veio do correio
 end
 
 -------------------------------------------------------------------------------
@@ -1702,55 +1773,52 @@ end
 -------------------------------------------------------------------------------
 local function MoneyNow() return Num(Ask(GetMoney)) end
 
--- "comprado" | "igual" | "outro" pelo ouro na bolsa
-local function MoneySays(buy)
+-- O ouro baixou exatamente o preco do lance?
+local function GoldSaysBought(buy)
     local now = MoneyNow()
-    if now and buy.before - now == buy.price then return "comprado" end
-    return now == buy.before and "igual" or "outro"
+    return now ~= nil and buy.before - now == buy.bid.price
 end
 
-local function Succeed(buy, how)
-    if S.buy == buy then S.buy = nil end
-    if buy.doubt then S.doubt = max(0, S.doubt - buy.price) end
-    S.unsure[buy.auctionID] = nil
-    S.skip[buy.auctionID] = true
-    S.spent = S.spent + buy.price
-    Remember(buy, how)
-    local row = buy.row
-    row.quantity = max(0, (row.quantity or 1) - 1)
-    -- o preco do proximo so se sabe conferindo de novo
-    row.price, row.recheck = nil, row.quantity > 0 or nil
-    Settle(row)
-    if row.quantity > 0 then S.next = row else S.next = nil end
+local function Succeed(bid, how)
+    local session, auctionID = Session(), bid.auctionID
+    if S.buy and S.buy.bid == bid then S.buy = nil end
+    session.unsure[auctionID], session.skip[auctionID] = nil, true
+    session.spent = session.spent + bid.price
+    Remember(bid, how)
+    S.next = nil
+    local row = S.rowOf[auctionID]
+    if row then
+        S.rowOf[auctionID] = nil
+        row.quantity = max(0, (row.quantity or 1) - 1)
+        -- o preco do proximo so se sabe conferindo de novo
+        row.price, row.recheck = nil, row.quantity > 0 or nil
+        Settle(row)
+        if row.quantity > 0 then S.next = row end
+    end
+    local name = Text(bid.name) or "?"
     if how == "ouro" then
-        Say("comprado: %s por %s (confirmado pelo ouro). Chega pelo correio.", row.name, NS.Money(buy.price))
+        Say("comprado: %s por %s (confirmado pelo ouro). Chega pelo correio.", name, NS.Money(bid.price))
     else
-        Say("comprado: %s por %s. Chega pelo correio.", row.name, NS.Money(buy.price))
+        Say("comprado: %s por %s. Chega pelo correio.", name, NS.Money(bid.price))
     end
     BuysChanged()
 end
 
--- Ninguem sabe se comprou: nao tenta de novo e nao oferece mais este leilao.
-local function Unconfirmed(buy)
+-- Acabou a espera. Se o ouro nao confirma, ninguem sabe se comprou: o lance
+-- continua anotado como duvida (conta no orcamento), o leilao nao e oferecido
+-- de novo, nada e tentado de novo, e a confirmacao atrasada ainda vale.
+local function Settled(buy)
+    if GoldSaysBought(buy) then return Succeed(buy.bid, "ouro") end
     S.buy = nil
-    S.skip[buy.auctionID] = true
-    S.unsure[buy.auctionID] = buy           -- se a confirmacao chegar atrasada, anota
-    buy.doubt = true
-    S.doubt = S.doubt + buy.price
+    Session().skip[buy.bid.auctionID] = true
     Say("sem confirmação: confira o correio antes de tentar de novo")
 end
 
-local function Rejected(buy)
-    S.buy = nil
-    S.unsure[buy.auctionID] = buy
-    Say("a AH recusou: nada foi comprado")
-end
-
-local function ByMoney(buy, whenEqual)
-    local says = MoneySays(buy)
-    if says == "comprado" then return Succeed(buy, "ouro") end
-    if says == "igual" and whenEqual then return whenEqual(buy) end
-    Unconfirmed(buy)
+-- Erro ou pedido jogado fora com um lance no ar. O aviso nao diz de quem e:
+-- pode ser de outra busca. So o ouro ou a confirmacao decidem; senao, espera.
+local function TroubleWhileBuying(buy)
+    if GoldSaysBought(buy) then return Succeed(buy.bid, "ouro") end
+    Say("a AH avisou um erro: esperando para saber se a compra saiu")
 end
 
 function Scan.Buy()
@@ -1783,7 +1851,7 @@ function Scan.Buy()
         return Refuse("ouro insuficiente")
     end
     local budget = Opt("budget")
-    if budget > 0 and S.spent + S.doubt + q.price > budget then
+    if budget > 0 and Scan.Spent() + Doubt() + q.price > budget then
         S.quote = nil
         return Refuse("passa do orçamento da sessão (%s)", NS.Money(budget))
     end
@@ -1794,18 +1862,21 @@ function Scan.Buy()
         return Refuse("não vale mais com os preços de agora (%s)", Scan.ReasonText(broken))
     end
     local pieces = Copies(row.id)
-    local buy = {
-        auctionID = q.auctionID, price = q.price, link = q.link, ilvl = q.ilvl, row = row, net = e.net,
-        at = clock(), untilAt = clock() + BUY_TIMEOUT, before = money, had = Guids(pieces), hadN = #pieces,
+    local bid = {
+        auctionID = q.auctionID, price = q.price, link = q.link, ilvl = q.ilvl, id = row.id, name = row.name, quality = row.quality,
+        net = e.safe, had = Guids(pieces), hadN = #pieces, t = NS.Now(), doubt = true,
     }
-    -- marcado ANTES do lance: um segundo clique ja encontra a compra em curso
-    S.quote, S.buy = nil, buy
+    -- marcado e salvo ANTES do lance: um segundo clique ja encontra a compra em
+    -- curso, e um /reload no meio dela a deixa como duvida
+    S.quote, S.buy = nil, { bid = bid, before = money, untilAt = clock() + BUY_TIMEOUT }
+    Session().unsure[bid.auctionID], S.rowOf[bid.auctionID] = bid, row
     Say("esperando a AH confirmar a compra")
-    local ok = pcall(A.PlaceBid, buy.auctionID, buy.price)
+    local buy = S.buy
+    local ok = pcall(A.PlaceBid, bid.auctionID, bid.price)
     if not ok and S.buy == buy then
-        S.buy = nil
-        S.skip[buy.auctionID] = true
-        S.unsure[buy.auctionID] = buy
+        -- a chamada em si deu erro: o lance nao saiu
+        S.buy, bid.doubt = nil, false
+        Session().skip[bid.auctionID] = true
         return Refuse("a AH recusou a compra: confira na AH normal")
     end
     return true
@@ -1813,13 +1884,14 @@ end
 
 local function OnPurchase(_, rawID)
     local id, buy = Num(rawID), S.buy
-    if buy and id == buy.auctionID then return Succeed(buy, "evento") end
+    if buy and id == buy.bid.auctionID then return Succeed(buy.bid, "evento") end
     if id then
-        if S.unsure[id] then Succeed(S.unsure[id], "atrasado") end      -- de outro leilao: ignora
+        local late = Unsure(id)
+        if late then Succeed(late, "atrasado") end      -- de outro leilao: ignora
         return
     end
     -- numero ilegivel: so o ouro decide, e so se ja decidiu
-    if buy and MoneySays(buy) == "comprado" then Succeed(buy, "ouro") end
+    if buy and GoldSaysBought(buy) then Succeed(buy.bid, "ouro") end
 end
 
 -------------------------------------------------------------------------------
@@ -1862,7 +1934,7 @@ end
 local function Tick()
     local now = clock()
     if S.quote and now >= S.quote["until"] then CancelQuote("a cotação venceu: clique na linha para conferir de novo") end
-    if S.buy and now >= S.buy.untilAt then ByMoney(S.buy) end
+    if S.buy and now >= S.buy.untilAt then Settled(S.buy) end
     local check = S.check
     if check then
         AdvanceCheck(check)
@@ -1877,7 +1949,7 @@ end
 -- A AH jogou fora um pedido: vai mais devagar e pede de novo.
 local function OnDropped()
     BadAnswer()
-    if S.buy then return ByMoney(S.buy, Rejected) end
+    if S.buy then return TroubleWhileBuying(S.buy) end
     if S.check and S.check.want ~= "search" then
         S.check = nil
         Say("a AH segurou a busca: clique de novo")
@@ -1898,7 +1970,7 @@ local function OnDropped()
 end
 
 local function OnError()
-    if S.buy then return ByMoney(S.buy, Rejected) end
+    if S.buy then return TroubleWhileBuying(S.buy) end
     if S.check and S.check.want ~= "search" then
         S.check = nil
         Say("a AH deu erro na busca: clique de novo")
@@ -2091,7 +2163,7 @@ NS.On("AUCTION_HOUSE_CLOSED", function()
     end
     S.quote, S.next = nil, nil
     Scan.Stop("casa de leilões fechada")
-    if S.buy then ByMoney(S.buy) end
+    if S.buy then Settled(S.buy) end
     Notify()
     if wasOpen then NS.Emit("AH", false) end
 end)
@@ -2147,13 +2219,18 @@ NS.Listen("BOLSAS", function()
     ReviewPurchases()
     ClassifyArrivals()
 end)
-NS.On("MAIL_SHOW", function()
-    mailOpen = true
-    Sec().mailSeen = true
-end)
-NS.On("MAIL_CLOSED", function()
-    if mailOpen then mailClosedAt = clock() end
-    mailOpen = false
+local function OnMail(open)
+    if mailOpen and not open then mailClosedAt = clock() end
+    mailOpen = open
+end
+NS.On("MAIL_SHOW", function() OnMail(true) end)
+NS.On("MAIL_CLOSED", function() OnMail(false) end)
+
+-- login de verdade: contas novas. /reload e troca de zona nao zeram nada.
+NS.On("PLAYER_ENTERING_WORLD", function(_, isInitialLogin)
+    if NS.IsSecret(isInitialLogin) or isInitialLogin ~= true then return end
+    NS.Char().ahSessao = { spent = 0, skip = {}, unsure = {} }
+    Notify()
 end)
 
 NS.Locale.Add({
@@ -2215,7 +2292,10 @@ NS.Locale.Add({
     ["comprado: %s por %s (confirmado pelo ouro). Chega pelo correio."] = "bought: %s for %s (confirmed by your gold). It comes by mail.",
     ["comprado: %s por %s. Chega pelo correio."] = "bought: %s for %s. It comes by mail.",
     ["sem confirmação: confira o correio antes de tentar de novo"] = "no confirmation: check your mail before trying again",
-    ["a AH recusou: nada foi comprado"] = "the auction house refused: nothing was bought",
+    ["a AH avisou um erro: esperando para saber se a compra saiu"] = "the auction house reported an error: waiting to know if the purchase went through",
+    ["os preços de material são velhos ou de poucos leilões: clique em Ler preços primeiro"] = "the material prices are old or from few auctions: click Read prices first",
+    ["preço de material velho: clique em Ler preços"] = "old material price: click Read prices",
+    ["preço de material visto em poucos leilões"] = "material price seen in few auctions",
     ["confira o item primeiro"] = "check the item first",
     ["a cotação venceu: clique na linha para conferir de novo"] = "the quote expired: click the row to check again",
     ["este cliente não deixa comprar por aqui: compre na AH normal"] = "this client cannot buy from here: buy on the normal auction house",

@@ -27,6 +27,10 @@ do comportamento deles; nenhum código ou texto copiado).
 - Lê os pedidos do chat, reconhece o encantamento e avisa num cartão.
 - Pedidos com materiais que faltam, convite, sussurros editáveis, anúncios e
   comandos automáticos; barra na janela de troca; portais e comida de mago.
+- Comandos por sussurro: `!fiery`, `!crusader`, `!15 agi`... respondem os
+  materiais com link, um por linha, e o seu preço no fim. Vale para tudo que
+  você aprendeu; dá para criar palavras suas e mudar o preço quando quiser
+  (Mensagens > Comandos !). Desligado até você ligar.
 - Pagamentos, gorjetas, gold por hora, melhores clientes e histórico.
 
 ### Geral
