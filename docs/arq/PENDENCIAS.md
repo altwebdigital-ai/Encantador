@@ -74,3 +74,8 @@ Facts about the REAL modules that differ from, or add to, the specs. Screen buil
 - `UnitName("player")` is the first name only; two characters of the account share it (the surname differs). Per-character data must live in `EncantadorCharDB`, never in a table keyed by `UnitName`.
 - Import ran against the real files: 42 recipes + skill + 42 prices (E4E), 1 filter word (PE), 2 learned items + 3 never-disenchant items (DP); second run asks first. New signal `IMPORTADO(key, lines)`; `Import.Run` asks by itself (the screen does not ask again).
 - Scan: new saved key `ah.mailSeen` (default false); a copy appearing with the mailbox closed is treated as old once `MAIL_SHOW` has fired. Buyer = `UnitGUID("player")`. To verify in game: `MAIL_SHOW` / `MAIL_CLOSED` fire.
+
+### Screens (service, disenchant, AH)
+- Saved keys to add to `00-visao.md`: `receitas.sort`, `ui.sub.desencantar`. Slash: `/enc avisos`, `/enc fila`, `/enc ah`. `Guard.Unskip(key)` (guid, or link without guid).
+- "Poucos leilões" = fewer than 5 units of the main material on sale (chosen by the builder). Minimising an order card writes `order.folded` directly.
+- To verify in game: `/targetexact First Last`; `CraftEnchant` from a list-row click; TradeFrame existing at `TRADE_SHOW`; `INV_*` icon names; AH tab with and without LibAHTab, frame levels over the AH; tooltip `data.guid`, `OnTooltipCleared`, `RefreshData`; `PlaceBid` from a Kit button; `GetBindingKey("CLICK EncantadorDEButton:LeftButton")`; real font widths.
