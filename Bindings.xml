@@ -1,0 +1,35 @@
+<Bindings>
+    <Binding name="CLICK EncantadorDEButton:LeftButton" header="ENCANTADOR" category="ADDONS">
+    </Binding>
+    <Binding name="ENCANTADOR_PULAR" category="ADDONS">
+        local NS = EncantadorNS
+        if NS and NS.Queue and NS.Queue.Skip then NS.Safe(NS.Queue.Skip) end
+    </Binding>
+    <Binding name="ENCANTADOR_NUNCA" category="ADDONS">
+        local NS = EncantadorNS
+        if NS and NS.Queue and NS.Queue.Never then NS.Safe(NS.Queue.Never) end
+    </Binding>
+    <Binding name="CLICK EncantadorApplyButton:LeftButton" category="ADDONS">
+    </Binding>
+    <Binding name="ENCANTADOR_ANUNCIO_TRADE" category="ADDONS">
+        local NS = EncantadorNS
+        if NS and NS.Ads and NS.Ads.Post then NS.Safe(NS.Ads.Post, "trade") end
+    </Binding>
+    <Binding name="ENCANTADOR_ANUNCIO_YELL" category="ADDONS">
+        local NS = EncantadorNS
+        if NS and NS.Ads and NS.Ads.Post then NS.Safe(NS.Ads.Post, "yell") end
+    </Binding>
+    <Binding name="ENCANTADOR_ANUNCIO_PROXIMO" category="ADDONS">
+        local NS = EncantadorNS
+        if NS and NS.Ads and NS.Ads.Next then NS.Safe(NS.Ads.Next) end
+    </Binding>
+    <Binding name="ENCANTADOR_JANELA" category="ADDONS">
+        local NS = EncantadorNS
+        if NS and NS.Toggle then NS.Safe(NS.Toggle) end
+    </Binding>
+    <Binding name="ENCANTADOR_FILA" category="ADDONS">
+        local NS = EncantadorNS
+        local w = NS and NS.UI and NS.UI.QueueWindow
+        if w and w.Toggle then NS.Safe(w.Toggle) end
+    </Binding>
+</Bindings>
