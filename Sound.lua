@@ -13,7 +13,7 @@ NS.Sound = Sound
 
 NS.Defaults("sound", {
     on = true, volume = 100,
-    pedido = true, entrou = true, troca = false, achado = true, pronto = true, clique = true,
+    pedido = true, entrou = true, troca = false, achado = true, pronto = true, clique = true, item = true,
     choice = {},        -- aviso -> chave da escolha
     afkVolume = 60, afk = false,
     saved = {},         -- valores originais do jogo (dialog, afk)
@@ -27,6 +27,7 @@ local DEFAULT_CUE = {
     achado = 8959,
     pronto = "TELL_MESSAGE",
     clique = "IG_MAINMENU_OPTION_CHECKBOX_ON",
+    item = "RAID_WARNING",          -- o cliente pos o item na troca
 }
 
 local BUILTIN = {

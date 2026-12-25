@@ -18,6 +18,11 @@ local News = {}
 NS.UI.News = News
 
 News.LIST = {
+    { v = "0.1.2", date = "25/12/2026", items = {
+        { kind = "novo", text = "Confirmar sozinho: o Encantador responde por você quando o jogo pergunta se pode substituir o encantamento.", setting = "nod.on" },
+        { kind = "novo", text = "Destaque da troca: o item do cliente aparece no meio da tela com o encantamento pedido. Um clique encanta.", setting = "trade.spot" },
+        { kind = "novo", text = "Ícone próprio do Encantador." },
+    } },
     { v = "0.1.1", date = "25/12/2026", items = {
         { kind = "novo", text = "Tooltip em qualquer item: preço na casa de leilões, da pilha inteira e do vendedor.", setting = "de.tip" },
         { kind = "novo", text = "Faixa embaixo da janela de Encantamento, com custo, o seu preço e atalhos.", setting = "apply.profBar" },
@@ -482,6 +487,9 @@ NS.On("PLAYER_REGEN_ENABLED", function() if NS.loggedIn and not tried then NS.Af
 NS.Slash("novidades", function() News.Open() end, "mostra o que mudou em cada versão")
 
 NS.Locale.Add({
+    ["Destaque da troca: o item do cliente aparece no meio da tela com o encantamento pedido. Um clique encanta."] = "Trade spotlight: the customer's item shows in the middle of the screen with the enchant asked for. One click enchants.",
+    ["Confirmar sozinho: o Encantador responde por você quando o jogo pergunta se pode substituir o encantamento."] = "Confirm for me: Encantador answers for you when the game asks whether to replace the enchant.",
+    ["Ícone próprio do Encantador."] = "Encantador has its own icon.",
     ["Tooltip em qualquer item: preço na casa de leilões, da pilha inteira e do vendedor."] = "Tooltip on any item: auction price, whole stack and vendor.",
     ["Faixa embaixo da janela de Encantamento, com custo, o seu preço e atalhos."] = "Strip under the Enchanting window, with cost, your price and shortcuts.",
     ["Botões padronizados e opções mais simples: o ajuste fino fica em Mais opções."] = "Uniform buttons and simpler options: fine tuning is under More options.",

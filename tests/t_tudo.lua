@@ -89,6 +89,27 @@ do
     local text = table.concat(all, "\n") ok(text:find("Preço na AH", 1, true) and text:find("20 por", 1, true) and text:find("Vendedor paga", 1, true), "preco no item comum: " .. text)
     NS.RunSlash("tooltip") T.noErrors("/enc tooltip")
 end
+-- destaque da troca: aparece com o item, toca uma vez, clique chama o Apply, X fecha ate o item mudar
+do
+    local Spot, played, cast = NS.UI.TradeSpot, 0, {}
+    local play, on = NS.Sound.Play, NS.Apply.OnTrade
+    NS.Sound.Play = function(cue) if cue == "item" then played = played + 1 end end
+    NS.Apply.OnTrade = function(id) cast[#cast + 1] = id return true end
+    local all, get, enchants = NS.Prof.All, NS.Prof.Get, NS.Trade.Enchants
+    local R = { id = 13898, slot = "weapon", effect = "Fiery Weapon", learned = true, reagents = { { id = 11177, count = 4 } }, stats = {} }
+    NS.Prof.All = function() return { R } end NS.Prof.Get = function(id) return id == 13898 and R or nil end
+    NS.Trade.Fake("INVTYPE_WEAPON") T.advance(0.5) T.noErrors("destaque")
+    local f = Spot.Frame() ok(f and f:IsShown(), "aparece com o item") eq(played, 1, "toca uma vez")
+    NS.Emit("BOLSAS") T.advance(0.5) eq(played, 1, "nao toca de novo ao atualizar")
+    local row for _, fr in ipairs(T.frames) do if rawget(fr, "entry") and fr._shown and rawget(fr, "icon") and fr.entry.id == 13898 then row = fr end end
+    ok(row, "tem o encantamento") row:Click() eq(cast[1], 13898, "clique encanta")
+    f.close:Click() ok(not f:IsShown(), "X fecha") NS.Emit("TROCA") T.advance(0.2) ok(not f:IsShown(), "fica fechado no mesmo item")
+    T.combat = true NS.Trade.Fake("INVTYPE_CHEST") T.advance(0.3) NS.Trade.Fake("INVTYPE_WEAPON") T.advance(0.5) T.combat = false T.noErrors("destaque em combate")
+    NS.DB().trade.spot = false NS.Emit("OPCAO", "trade", "spot") ok(not f:IsShown(), "opcao desliga") NS.DB().trade.spot = true
+    NS.DB().trade.spotOnlyAsked = true NS.Emit("OPCAO", "trade", "spotOnlyAsked") ok(not f:IsShown(), "so com pedido") NS.DB().trade.spotOnlyAsked = false
+    NS.Trade.Fake(nil) T.advance(0.5) ok(not f:IsShown(), "some sem item")
+    NS.Sound.Play, NS.Apply.OnTrade, NS.Prof.All, NS.Prof.Get = play, on, all, get
+end
 -- comandos
 for _, c in ipairs({ "", "ajuda", "fila", "ah", "avisos", "erros", "layout", "nao-existe" }) do
     NS.RunSlash(c) T.advance(0.3) T.noErrors("/enc " .. c)

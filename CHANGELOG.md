@@ -1,5 +1,16 @@
 # Encantador - Changelog
 
+## 0.1.2
+
+- Confirmar sozinho (a função do AutoNod, reescrita aqui): responde "substituir
+  o encantamento?" e "isto vai prender o item" por você; Shift não confirma. Na
+  janela de Encantamento, onde o jogo só aceita tecla, basta apertar Espaço.
+  Opções em Troca > Confirmar sozinho. Com o AutoNod ligado, fica com ele.
+- Destaque da troca: quando o cliente põe o item, um quadro aceso aparece no
+  meio da tela com o encantamento pedido; um clique encanta. Lugar, tamanho,
+  brilho, som e quantidade de botões ajustáveis em Opções > Troca.
+- Ícone próprio do add-on (cristal encantado com neon).
+
 ## 0.1.1 (depois do primeiro teste no jogo)
 
 - Botões: texto e ícone sempre dentro da placa, uma medida só para todos;

@@ -423,7 +423,7 @@ local MODULES = { "Core.lua", "Data/Mats.lua", "Data/DETable.lua", "Data/Enchant
     "Prices.lua", "Bags.lua", "Prof.lua", "DE/Value.lua", "DE/Learn.lua", "DE/Guard.lua", "DE/Queue.lua", "AH/Scan.lua", "AH/Shop.lua",
     "Svc/People.lua", "Svc/City.lua", "Svc/Match.lua", "Svc/Msg.lua", "Svc/Orders.lua", "Svc/Group.lua", "Svc/Who.lua", "Svc/Chat.lua",
     "Svc/Answers.lua", "Svc/Mage.lua", "Svc/Ledger.lua", "Svc/Trade.lua", "Svc/Stats.lua", "Svc/Log.lua", "Svc/Ads.lua", "Svc/Mark.lua",
-    "Svc/Menu.lua", "Svc/Highlight.lua", "Svc/Relay.lua", "Enchant/Apply.lua", "Enchant/Convert.lua", "Enchant/Craft.lua", "Import.lua" }
+    "Svc/Menu.lua", "Svc/Highlight.lua", "Svc/Relay.lua", "Enchant/Apply.lua", "Enchant/Convert.lua", "Enchant/Craft.lua", "Nod.lua", "Import.lua" }
 local BARE = { "Core.lua" }
 
 local missing = {}
@@ -465,7 +465,8 @@ local function Load(modules, before)
     end
     for _, f in ipairs(modules) do if f ~= "Core.lua" then Run(f) end end
     Run("UI/Kit.lua", true)
-    Run("UI/KitExtra.lua", "UI/EnchantIcon.lua", true)
+    Run("UI/KitExtra.lua", true)
+    Run("UI/EnchantIcon.lua", true)
     -- UI/Popup.lua e de outra pessoa (e Import.lua pode faltar): so as opcoes deles
     if not DEFAULTS.import then NS.Defaults("import", { done = {} }) end
     NS.Defaults("svc", { popup = true, popupOpen = false, popupSeconds = 20, popupNewest = true, popupWhisper = false })
@@ -1159,7 +1160,7 @@ do
     NS.DB().news.tip = "x" ok(News.Tip(), "dica com salvo torto")
     News.Open() Settle() local w = News.Window() ok(Text(w, "Versão " .. NS.VERSION), "lista") ok(Text(w, "Novo"), "etiqueta")
     for _, lang in ipairs({ "pt", "en" }) do for _, fs in ipairs({ 0.7, 1, 1.6 }) do NS.RunSlash("lang " .. lang) Kit.SetFontScale(fs) Settle() Layout(w, "novidades " .. lang .. fs) end end NS.RunSlash("lang pt") Kit.SetFontScale(1) Settle()
-    Find(w, "Outra dica"):Click() Find(w, "Mostrar em Opções"):Click() eq(News.IsShown(), false, "fecha") eq(Main.Page(), "opcoes", "e mostra a opcao") eq(NS.DB().ui.sub.opcoes, "desencantar", "a certa")
+    Find(w, "Outra dica"):Click() Find(w, "Mostrar em Opções"):Click() eq(News.IsShown(), false, "fecha") eq(Main.Page(), "opcoes", "e mostra a opcao") eq(NS.DB().ui.sub.opcoes, "troca", "a certa")
     NS.RunSlash("novidades") eq(News.IsShown(), true, "/enc novidades") News.Close()
     -- cartoes de todas as paginas
     for _, p in ipairs(Main.PAGES) do for _, lang in ipairs({ "pt", "en" }) do for _, fs in ipairs({ 1, 1.6 }) do
@@ -1189,12 +1190,12 @@ do
 
     -- aviso de versao
     eq(News.Compare("0.1.0", "0.1.0"), 0, "igual") eq(News.Compare("0.1.9", "0.1.10"), -1, "numero, nao texto") eq(News.Compare("1.0.0", "0.9.9"), 1, "maior") eq(News.Compare("x", "0.1.0"), nil, "torto") eq(News.Compare("99999.1.1", "0.1.0"), nil, "exagero")
-    Start(nil, function() G2.guild = true end) eq(G2.prefix, "EncVer", "prefixo") eq(#G2.addon, 0, "espera 15 s") T.advance(13) eq(G2.addon[1], "EncVer|H:0.1.1|GUILD", "ola na guilda") eq(#G2.addon, 1, "so nela")
-    G2.group = true T.fire("GROUP_ROSTER_UPDATE") T.advance(3) eq(G2.addon[2], "EncVer|H:0.1.1|PARTY", "ola ao entrar no grupo") T.fire("GROUP_ROSTER_UPDATE") T.advance(3) eq(#G2.addon, 2, "uma vez so")
+    Start(nil, function() G2.guild = true end) eq(G2.prefix, "EncVer", "prefixo") eq(#G2.addon, 0, "espera 15 s") T.advance(13) eq(G2.addon[1], "EncVer|H:0.1.2|GUILD", "ola na guilda") eq(#G2.addon, 1, "so nela")
+    G2.group = true T.fire("GROUP_ROSTER_UPDATE") T.advance(3) eq(G2.addon[2], "EncVer|H:0.1.2|PARTY", "ola ao entrar no grupo") T.fire("GROUP_ROSTER_UPDATE") T.advance(3) eq(#G2.addon, 2, "uma vez so")
     local function Hear(...) T.fire("CHAT_MSG_ADDON", "EncVer", ...) end
-    T.printed = {} Hear("H:0.0.5", "GUILD", "Velho Amigo") Hear("H:0.0.5", "GUILD", "Outro Velho") T.advance(9) eq(#G2.addon, 3, "responde uma vez") eq(G2.addon[3], "EncVer|V:0.1.1|GUILD", "com a versao") eq(#T.printed, 0, "sem avisar nada")
+    T.printed = {} Hear("H:0.0.5", "GUILD", "Velho Amigo") Hear("H:0.0.5", "GUILD", "Outro Velho") T.advance(9) eq(#G2.addon, 3, "responde uma vez") eq(G2.addon[3], "EncVer|V:0.1.2|GUILD", "com a versao") eq(#T.printed, 0, "sem avisar nada")
     Hear("H:0.0.5", "GUILD", "Mais Um") T.advance(1) eq(#G2.addon, 3, "no maximo uma a cada 10 s") T.advance(12)
-    Hear("H:0.0.5", "GUILD", "Mais Um") Hear("V:0.1.1", "GUILD", "Rapido Demais") T.advance(9) eq(#G2.addon, 3, "outro ja respondeu: calo")
+    Hear("H:0.0.5", "GUILD", "Mais Um") Hear("V:0.1.2", "GUILD", "Rapido Demais") T.advance(9) eq(#G2.addon, 3, "outro ja respondeu: calo")
     Hear("V:0.2.0", "GUILD", "Novo Amigo") Hear("V:0.3.0", "GUILD", "Novo Amigo") eq(#T.printed, 1, "avisa versao nova uma vez") ok(T.printed[1]:find("0.2.0", 1, true), "qual")
     for _, bad in ipairs({ { T.SECRET, "GUILD", "A" }, { "H:0.0.1", T.SECRET, "A" }, { "H:0.0.1", "WHISPER", "A" }, { "H:0.0.1", "CHANNEL", "A" }, { "lixo", "GUILD", "A" }, { nil, "GUILD", "A" }, { "H:0.0.1", "GUILD", T.SECRET } }) do Hear(bad[1], bad[2], bad[3]) end
     T.fire("CHAT_MSG_ADDON", T.SECRET, "H:0.0.1", "GUILD", "A") T.advance(9) NoErr("mensagem torta ou secreta") for _, m in ipairs(G2.addon) do ok(m:find("GUILD", 1, true) or m:find("PARTY", 1, true), "so guilda e grupo") end

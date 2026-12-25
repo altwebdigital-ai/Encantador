@@ -965,8 +965,10 @@ local function StillSame(p)
     return now ~= nil and SamePiece(p.target, now) and now.link == p.link
 end
 
+-- A pergunta da janela de Encantamento e protegida: codigo nao pode clicar nela
+-- (o jogo acusa acao bloqueada). Ali vale a tecla do Nod.
 local function MayAnswer(p, which)
-    return DB().autoConfirm and p ~= nil and not p.settling and not p.answered
+    return which ~= "REPLACE_TRADESKILL_ENCHANT" and DB().autoConfirm and p ~= nil and not p.settling and not p.answered
         and NS.Clock() - p.at < AUTO_MAX and QUESTION[which] == p.kind
         and p.current ~= nil and p.replace == true and StillSame(p)
 end
@@ -982,7 +984,7 @@ local function ByAPI(which)
     local c = C_Item or {}
     local fn
     if which == "TRADE_REPLACE_ENCHANT" then fn = c.ReplaceTradeEnchant or ReplaceTradeEnchant
-    elseif which == "REPLACE_TRADESKILL_ENCHANT" then fn = c.ReplaceTradeskillEnchant
+    elseif which == "REPLACE_TRADESKILL_ENCHANT" then return false
     else fn = c.ReplaceEnchant or ReplaceEnchant end
     if type(fn) ~= "function" or not pcall(fn) then return false end
     if type(StaticPopup_Hide) == "function" then pcall(StaticPopup_Hide, which) end
@@ -1013,6 +1015,11 @@ local function OnQuestion(which, current)
         p.answered, p.answeredAt = true, NS.Clock()
         if not (again and PressYes(again)) and not ByAPI(which) then p.answered = nil end
     end)
+end
+
+-- O Encantador lancou o encanto desta pergunta? Entao quem responde e este arquivo.
+function Apply.Asking(which)
+    return pending ~= nil and not pending.settling and QUESTION[which] == pending.kind
 end
 
 NS.On("REPLACE_ENCHANT", OnQuestion)

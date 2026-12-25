@@ -2393,7 +2393,7 @@ local function WoodFrame(win, medal, icon)
         art:SetSize(17, 17)
         art:SetPoint("CENTER", win, "TOPLEFT", 15, -14.5)
     end
-    SetIcon(art, icon or "Interface\\Icons\\Trade_Engraving")
+    SetIcon(art, icon or ART .. "Icon")
 
     -- a placa acompanha o titulo; enfeite so entra se couber
     return function(titleWidth, buttons)

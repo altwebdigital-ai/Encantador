@@ -33,6 +33,8 @@ local VELLUM = 38682
 NS.Defaults("trade", {
     bar = true, count = 8, folded = false, panel = true, whenOff = true, useMine = false,
     expense = false, announce = false, autoOrder = true, debug = false,
+    -- destaque no meio da tela quando o cliente poe o item (UI/TradeSpot.lua)
+    spot = true, spotOnlyAsked = false, spotGlow = true, spotScale = 1, spotCount = 3,
 })
 
 local cur                   -- troca aberta

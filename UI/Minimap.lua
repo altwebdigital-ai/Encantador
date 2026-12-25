@@ -13,7 +13,7 @@ local floor, max, min = math.floor, math.max, math.min
 local Mini = {}
 NS.UI.Minimap = Mini
 
-local ICON = "Interface\\Icons\\Trade_Engraving"
+local ICON = "Interface\\AddOns\\Encantador\\Art\\Icon"
 local MODES = { "sempre", "janela", "desligado" }
 local MODE_TEXT = { sempre = "sempre", janela = "só com a janela", desligado = "desligado" }
 -- cores da dica do jogo (fundo escuro em qualquer tema)

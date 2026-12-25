@@ -327,6 +327,12 @@ do  -- Troca -----------------------------------------------------------------
     S("Janela de troca", "Trade window")
     O("check", "trade.bar", "Barra de encantamentos", "Enchant bar", "Ao lado da troca, os encantamentos que servem no item do cliente.", "Next to the trade, the enchants that fit the customer's item.")
     O("slider", "trade.count", "Quantos botões na barra", "Buttons on the bar", "Os do pedido vêm primeiro. A busca da barra mostra todos.", "The ones in the order come first. The bar's search shows them all.", { min = 2, max = 12, step = 1, dep = "trade.bar" })
+    O("check", "trade.spot", "Destaque no meio da tela", "Spotlight in the middle of the screen", "Quando o cliente põe o item na troca, aparece um quadro aceso com o encantamento pedido: um clique encanta. Arraste para mudar de lugar.",
+        "When the customer puts the item in the trade, a glowing frame shows the enchant asked for: one click enchants. Drag it to move.")
+    O("slider", "trade.spotScale", "Tamanho do destaque", "Spotlight size", "Maior ou menor que as outras janelas.", "Bigger or smaller than the other windows.", { min = 0.6, max = 1.8, step = 0.05, fmt = Percent, dep = "trade.spot" })
+    O("slider", "trade.spotCount", "Encantamentos no destaque", "Enchants in the spotlight", "Quantos botões aparecem. Se ele pediu algo, só os pedidos.", "How many buttons show. If they asked for something, only those.", { min = 1, max = 6, step = 1, dep = "trade.spot" })
+    O("check", "trade.spotGlow", "Brilho neon no destaque", "Neon glow on the spotlight", "O contorno pulsa na cor do encantamento.", "The outline pulses in the enchant's colour.", { dep = "trade.spot" })
+    O("check", "trade.spotOnlyAsked", "Destaque só com pedido", "Spotlight only with a request", "Não aparece se o cliente não pediu nada antes.", "Does not show if the customer asked for nothing before.", { dep = "trade.spot" })
     O("check", "trade.panel", "Painel de materiais", "Materials panel", "Embaixo da troca: o que ele já deu e o que falta.", "Under the trade: what they gave and what is missing.", { dep = "trade.bar" })
     O("check", "trade.whenOff", "Mesmo com atendimento desligado", "Even with the service off", "A barra aparece em qualquer troca.", "The bar shows up in every trade.", { dep = "trade.bar" })
     O("check", "trade.autoOrder", "Pôr na lista quem abre troca", "List whoever opens a trade", "Quem abre troca com você entra na lista de pedidos.", "Whoever opens a trade with you goes into the request list.")
@@ -342,6 +348,16 @@ do  -- Troca -----------------------------------------------------------------
     O("check", "apply.profBar", "Faixa na janela de Encantamento", "Strip on the Enchanting window", "Embaixo da janela do jogo: custo da receita, o seu preço e os atalhos do Encantador.", "Under the game's window: recipe cost, your price and Encantador's shortcuts.")
     O("check", "apply.openWith", "Abrir junto com a profissão", "Open with the profession", "Ao abrir Encantamento, mostra a página Encantar.", "Opening Enchanting shows the Enchant page.")
     O("check", "apply.closeGame", "Fechar a janela do jogo depois", "Close the game's window afterwards", "Se o add-on abriu a janela de Encantamento, fecha quando você sair da página.", "If the add-on opened the Enchanting window, closes it when you leave the page.")
+    S("Confirmar sozinho", "Confirm for me")
+    O("check", "nod.on", "Confirmar perguntas do jogo", "Confirm the game's questions", "Clica em Sim por você nas perguntas marcadas abaixo. Shift apertado não confirma.", "Clicks Yes for you on the questions ticked below. Holding Shift does not confirm.")
+    O("check", "nod.replace", "Substituir encantamento", "Replace enchant", "No seu item e na troca. Encanto lançado pelo Encantador segue as regras de cima.", "On your item and in a trade. Enchants cast by Encantador follow the rules above.", { dep = "nod.on" })
+    O("check", "nod.bind", "Encantar prende o item", "Enchanting binds the item", "Quando o jogo avisa que o item vai ficar preso a você.", "When the game warns the item will become bound to you.", { dep = "nod.on" })
+    O("check", "nod.key", "Espaço na janela de Encantamento", "Space in the Enchanting window", "Ali o jogo só aceita tecla: aperte Espaço para substituir. Não vale em combate.", "There the game only accepts a key: press Space to replace. Not in combat.", { dep = "nod.on" })
+    O("check", "nod.equip", "Prende ao vestir", "Binds when equipped", "Confirma ao vestir um item que prende.", "Confirms equipping an item that binds.", { dep = "nod.on" })
+    O("check", "nod.loot", "Prende ao saquear", "Binds when looted", "Confirma ao pegar um item que prende.", "Confirms picking up an item that binds.", { dep = "nod.on" })
+    O("check", "nod.use", "Prende ao usar", "Binds when used", "Confirma ao usar um item que prende.", "Confirms using an item that binds.", { dep = "nod.on" })
+    O("check", "nod.roll", "Disputa de item que prende", "Roll on an item that binds", "Confirma a disputa por um item que prende ao saquear.", "Confirms rolling for an item that binds on pickup.", { dep = "nod.on" })
+    O("check", "nod.chat", "Avisar no chat", "Tell me in chat", "Uma linha a cada confirmação.", "One line per confirmation.", { dep = "nod.on" })
     S("Página Encantar", "Enchant page")
     O("choice", "apply.source", "Itens que aparecem", "Items shown", "De onde vêm os itens para encantar.", "Where the items to enchant come from.",
         { list = L({ { "ambos", "Vestidos e das bolsas", "Worn and in the bags" }, { "vestidos", "Só os vestidos", "Only worn" }, { "bolsas", "Só os das bolsas", "Only in the bags" } }) })
@@ -519,6 +535,7 @@ do  -- Sons ------------------------------------------------------------------
     O("cue", "sound.pedido", "Pedido novo", "New request", "Quando alguém pede um encantamento.", "When someone asks for an enchant.", { dep = "sound.on", also = { "sound.choice" } })
     O("cue", "sound.entrou", "Cliente entrou no grupo", "Customer joined the group", "Quando o convidado aceita.", "When the invited player accepts.", { dep = "sound.on" })
     O("cue", "sound.troca", "Troca aberta", "Trade opened", "Quando alguém abre troca com você.", "When someone opens a trade with you.", { dep = "sound.on" })
+    O("cue", "sound.item", "Item posto na troca", "Item placed in the trade", "Quando o cliente põe o item para encantar e o destaque aparece.", "When the customer places the item to enchant and the spotlight shows.", { dep = "sound.on" })
     O("cue", "sound.achado", "Achado na casa de leilões", "Bargain at the auction house", "Quando a busca acha algo que vale a pena.", "When the search finds something worth it.", { dep = "sound.on" })
     O("cue", "sound.pronto", "Fila terminou", "Queue finished", "Quando não há mais nada para desencantar.", "When there is nothing left to disenchant.", { dep = "sound.on" })
     S("Longe do teclado", "Away from keyboard")
@@ -1732,7 +1749,7 @@ function BLOCKS.about(parent)
     f.icon = f:CreateTexture(nil, "ARTWORK")
     f.icon:SetSize(44, 44)
     f.icon:SetPoint("TOPLEFT")
-    Kit.SetIcon(f.icon, "Interface\\Icons\\Trade_Engraving")
+    Kit.SetIcon(f.icon, "Interface\\AddOns\\Encantador\\Art\\Icon")
     f.name = Label(f, 17, "gold")
     f.by = Label(f, 12, "text")
     f.text = Label(f, 12, "dim")
@@ -1824,8 +1841,8 @@ ui.away ui.awayOn ui.scaleAuto ui.opacity ui.locked ui.hideCombat ui.clickSound 
 svc.inInstance relay.on svc.chDefense svc.chServices svc.chWorld svc.chOther svc.general svc.hideCities words.genLearned words.genFav words.genUnlearned words.genCity words.genLinks
 svc.alert svc.lifetime svc.dedupe svc.keepHours svc.tradeTop svc.useTarget svc.autoAsked svc.jobFromTrade svc.popupNewest svc.popupWhisper hl.all hl.text hl.bar hl.alpha hl.block hl.icon people.useGlobal
 svc.autoGeneral svc.skipCities svc.bypassMax svc.toRaid svc.inviteDelay svc.reinvite svc.trimRealm svc.accept svc.acceptOnly svc.msgDelay svc.welcomeManual svc.welcomeWhisper svc.welcomeHelp svc.orderOnJoin svc.delayOrder mark.float
-trade.count trade.whenOff trade.autoOrder trade.useMine trade.expense trade.announce apply.autoConfirm apply.closeGame apply.q1 apply.q2 apply.q3 apply.q4 apply.d1 apply.d2 apply.d3 apply.d4
-fila.snooze fila.chat guard.maxIlvl guard.enchanted guard.onlyBound guard.margin guard.confirmValue learn.weight de.keepMats de.tipKey de.tipMax de.tipID de.tipIlvl de.tipTitle de.tipRange de.tipDist de.tipZero de.tipSources de.tipReal de.tipAll
+trade.spotOnlyAsked trade.count trade.whenOff trade.autoOrder trade.useMine trade.expense trade.announce apply.autoConfirm apply.closeGame apply.q1 apply.q2 apply.q3 apply.q4 apply.d1 apply.d2 apply.d3 apply.d4
+nod.equip nod.loot nod.use nod.roll nod.chat fila.snooze fila.chat guard.maxIlvl guard.enchanted guard.onlyBound guard.margin guard.confirmValue learn.weight de.keepMats de.tipKey de.tipMax de.tipID de.tipIlvl de.tipTitle de.tipRange de.tipDist de.tipZero de.tipSources de.tipReal de.tipAll
 ah.sound ah.weapon ah.armor ah.minSales ah.maxStockDays ah.pages ah.perMinute ah.quoteSeconds char:compras.useBags prices.useAux prices.baitPct prices.useVendor
 msg.plainMats msg.plainEnchants msg.lower msg.shortMoney msg.greetBook msg.whisperMats msg.spamWarn msgPag.route msgPag.emote msgPag.debounce answers.cmdsGroup answers.cmdsOwn answers.common.preco answers.common.mats answers.common.pode answers.guild answers.whisperReply answers.invite answers.addOrder answers.delay answers.stdPrice char:ads.auto char:ads.lfw log.max log.keep log.clearOnClose
 ]]):gmatch("%S+") do EXTRA[name] = true end
