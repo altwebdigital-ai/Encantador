@@ -178,6 +178,26 @@ NS.Confirm("Tem certeza?", function() yes = yes + 1 end, function() no = no + 1 
 T.answer(false)
 eq(yes, 1, "Sim") eq(no, 1, "Nao")
 
+-- duas perguntas ao mesmo tempo: uma por vez, cada resposta roda o codigo certo
+local got = {}
+NS.Confirm("Primeira?", function() got[#got + 1] = "1s" end, function() got[#got + 1] = "1n" end)
+NS.Confirm("Segunda?", function() got[#got + 1] = "2s" end, function() got[#got + 1] = "2n" end)
+eq(#T.popups, 1, "so a primeira esta na tela")
+eq(T.popups[1].text, "Primeira?", "a primeira")
+T.answer(false)
+eq(got[1], "1n", "o Nao da primeira roda o codigo da primeira")
+eq(#T.popups, 0, "a segunda espera o quadro seguinte")
+T.advance(0.1)
+eq(T.popups[1] and T.popups[1].text, "Segunda?", "agora a segunda")
+T.answer(true)
+eq(got[2], "2s", "o Sim da segunda")
+eq(#got, 2, "cada resposta rodou uma vez so")
+-- caixa fechada sem resposta vale Nao
+NS.Confirm("Terceira?", function() got[#got + 1] = "3s" end, function() got[#got + 1] = "3n" end)
+T.dismiss()
+eq(got[3], "3n", "fechada sem resposta = Nao")
+eq(#got, 3, "uma vez so")
+
 -- valor secreto
 eq(NS.IsSecret(T.SECRET), true, "secreto")
 eq(NS.Plain(T.SECRET), nil, "Plain esconde o secreto")

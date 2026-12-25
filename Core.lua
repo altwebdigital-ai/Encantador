@@ -514,20 +514,56 @@ end
 -------------------------------------------------------------------------------
 -- Confirmacao antes do que nao tem volta: NS.Confirm(texto, aoSim, aoNao)
 -------------------------------------------------------------------------------
+-- Uma pergunta por vez: a segunda espera a primeira ser respondida (a caixa
+-- do jogo e uma so; trocar os retornos dela no meio faria o "Nao" de uma
+-- rodar o codigo da outra).
+local confirmQueue, confirmNow = {}, nil
+
+local function ConfirmNext()
+    if confirmNow then return end
+    local q = table.remove(confirmQueue, 1)
+    if not q then return end
+    confirmNow = q
+    local shown = pcall(StaticPopup_Show, "ENCANTADOR_CONFIRM", q.text)
+    if not shown then
+        confirmNow = nil
+        if q.onNo then NS.Safe(q.onNo) end
+        return ConfirmNext()
+    end
+end
+
+local function ConfirmAnswer(yes)
+    local q = confirmNow
+    if not q then return end
+    confirmNow = nil
+    local fn = yes and q.onYes or q.onNo
+    if fn then NS.Safe(fn) end
+    -- a proxima so no quadro seguinte: o jogo esconde a caixa depois do clique
+    if #confirmQueue > 0 then NS.After(0, ConfirmNext) end
+end
+
 function NS.Confirm(text, onYes, onNo)
     if not (StaticPopupDialogs and StaticPopup_Show) then
         -- sem a caixa do jogo nao da pra perguntar: nao faz
         if onNo then NS.Safe(onNo) end
         return false
     end
-    StaticPopupDialogs["ENCANTADOR_CONFIRM"] = StaticPopupDialogs["ENCANTADOR_CONFIRM"] or {
-        text = "%s", button1 = YES or "Yes", button2 = NO or "No",
-        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-    }
-    local d = StaticPopupDialogs["ENCANTADOR_CONFIRM"]
-    d.OnAccept = function() if onYes then NS.Safe(onYes) end end
-    d.OnCancel = function() if onNo then NS.Safe(onNo) end end
-    StaticPopup_Show("ENCANTADOR_CONFIRM", tostring(text))
+    if not StaticPopupDialogs["ENCANTADOR_CONFIRM"] then
+        StaticPopupDialogs["ENCANTADOR_CONFIRM"] = {
+            text = "%s", button1 = YES or "Yes", button2 = NO or "No",
+            timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+            OnAccept = function() ConfirmAnswer(true) end,
+            OnCancel = function() ConfirmAnswer(false) end,
+            -- fechada sem resposta (outra caixa tomou o lugar, tela de carga): vale Nao
+            OnHide = function() ConfirmAnswer(false) end,
+        }
+    end
+    if #confirmQueue >= 20 then
+        if onNo then NS.Safe(onNo) end
+        return false
+    end
+    confirmQueue[#confirmQueue + 1] = { text = tostring(text), onYes = onYes, onNo = onNo }
+    ConfirmNext()
     return true
 end
 

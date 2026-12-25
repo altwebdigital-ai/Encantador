@@ -120,3 +120,26 @@ Ordem de carga no `.toc`. Dono = quem pode editar.
 | UI/*.lua | NS.UI.* | telas (uma por arquivo) |
 
 A lista final de telas e a divisao fina de cada modulo ficam em `docs/arq/`.
+
+## Atualização (specs unificadas)
+
+A lista de arquivos, as seções de dados salvos, os sinais e o grafo de
+dependências valem como estão em `docs/arq/00-visao.md`; o contrato de cada
+módulo está em `docs/arq/10..60` e `kit.md`. Onde este arquivo e `docs/arq`
+discordarem, vale `docs/arq`. Em especial:
+
+- Sinais: `APRENDIZADO` (não `APRENDEU`), `COMPRAS_DE` (não `COMPROU`), e os
+  demais de `00-visao.md` seção 3. Quem escuta recebe o nome do sinal primeiro.
+- `DE.Verdict(info, cost)`, `Learn.Stats`, `Learn.Purge`; fontes de preço
+  `"aux"` e `"convertido"`.
+- Nomes de jogador: comparar com `People.Key` / `People.Same` (o
+  `NS.SameName` do Core não casa "Ana" com "Ana Maria").
+- Listas semeadas: lista que o jogador pode apagar tem padrão `{}` e é
+  preenchida uma vez por código (chave `seeded`), senão `NS.Defaults` devolve
+  as entradas apagadas.
+- Saída de texto: `NS.Print` / `NS.Write`; `NS.Sink` é o gancho do ChatTab.
+- `NS.Confirm` é uma fila: uma pergunta por vez; caixa fechada sem resposta
+  vale "Não".
+- Janela que contém botão seguro não abre nem fecha em combate: barra de
+  troca e popups não têm botão seguro.
+- Regras comuns dos construtores: `docs/arq/BRIEF-CONSTRUTOR.md`.

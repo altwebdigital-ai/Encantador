@@ -112,6 +112,15 @@ function T.answer(yes)
     T.popups[#T.popups] = nil
     local d = StaticPopupDialogs[p.which]
     if yes then if d.OnAccept then d.OnAccept() end elseif d.OnCancel then d.OnCancel() end
+    if d.OnHide then d.OnHide() end        -- o jogo esconde a caixa depois do clique
+end
+-- a caixa some sem resposta (outra caixa tomou o lugar, tela de carga)
+function T.dismiss()
+    local p = T.popups[#T.popups]
+    if not p then error("nenhuma caixa de confirmacao aberta", 2) end
+    T.popups[#T.popups] = nil
+    local d = StaticPopupDialogs[p.which]
+    if d.OnHide then d.OnHide() end
 end
 YES, NO, OKAY, CANCEL = "Yes", "No", "Okay", "Cancel"
 STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
