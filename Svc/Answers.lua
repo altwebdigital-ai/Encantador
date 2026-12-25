@@ -489,6 +489,29 @@ function Answers.Popular()
     return out
 end
 
+-- O resto do que aprendi, cada um com uma palavra que so acha ele. Sem palavra
+-- certa, fica de fora: a tela nunca mostra um comando que nao responde.
+function Answers.Others()
+    local out, seen, words = {}, {}, {}
+    for _, r in ipairs(Rows()) do words[r.cmd] = true if r.id then seen[r.id] = true end end
+    for _, p in ipairs(Answers.Popular()) do seen[p.id] = true end
+    for _, r in ipairs(List(Ask("Prof", "All", { learned = true, available = true }))) do
+        local effect = type(r) == "table" and Str(r.effect)
+        if effect and not seen[r.id] and (Ask("Prof", "Available", r.id)) == true then
+            local low, slot = Lower(effect), Str(List(NS.Vocab and NS.Vocab.SLOT_EN)[r.slot])
+            for _, word in ipairs({ low, slot and low .. " " .. Lower(slot) or low }) do
+                local ids = List((Ask("Match", "Resolve", word)))
+                if not seen[r.id] and #ids == 1 and ids[1] == r.id and #word < CMD_MAX and not word:find(",", 1, true) and not words["!" .. word] then
+                    seen[r.id] = true
+                    out[#out + 1] = { cmd = "!" .. word, id = r.id }
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.cmd < b.cmd end)
+    return out
+end
+
 -- true = a linha era um comando e acaba aqui (mesmo sem resposta).
 function Answers.Command(author, text, medium)
     author, text, medium = Str(author), Str(text), Medium(medium)

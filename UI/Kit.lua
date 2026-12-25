@@ -846,7 +846,7 @@ function Kit.Button(parent, label, w, h, onClick, tip, kind)
         fill, edge = Fill(b, "card", 0.55), Edges(b, "edge", 0.6)
         fill:SetAllPoints()
     else
-        plate = Plaque(b)
+        plate = Plaque(b) b._plaque = true
     end
     local glow = Fill(b, { 1, 0.85, 0.55 }, 0.16, "ARTWORK")
     glow:SetPoint("TOPLEFT", 3, -3)
@@ -866,20 +866,45 @@ function Kit.Button(parent, label, w, h, onClick, tip, kind)
         local bw, bh = self:GetWidth() or 0, self:GetHeight() or 0
         if bw < 4 or bh < 4 then return end
         CapFont(self)
-        if plate then pad = max(6, floor(plate:Shape(bw, bh) * 0.5)) end
-        local left = pad
-        if self.icon and self.icon:IsShown() then left = pad + self.icon:GetWidth() + 4 end
+        -- o enfeite das pontas nao e lugar de texto nem de icone
+        if plate then pad = max(6, floor(plate:Shape(bw, bh) * 0.62)) end
+        local icon = self.icon and self.icon:IsShown() and self.icon:GetWidth() or 0
+        local gap = icon > 0 and self.label:GetText() ~= nil and self.label:GetText() ~= "" and 5 or 0
         self.label:ClearAllPoints()
-        self.label:SetPoint("LEFT", left, 0)
+        self.label:SetPoint("LEFT", pad + icon + gap, 0)
         self.label:SetPoint("RIGHT", -pad, 0)
         Adjust(self.label)
+        if icon > 0 then
+            -- icone e texto sao um grupo so, no meio do botao
+            local room = max(0, bw - 2 * pad - icon - gap)
+            local text = gap > 0 and min(room, ceil(Natural(self.label))) or 0
+            local x = floor((bw - icon - gap - text) / 2 + 0.5)
+            self.icon:ClearAllPoints()
+            self.icon:SetPoint("LEFT", x, 0)
+            if gap > 0 then
+                self.label:ClearAllPoints()
+                self.label:SetPoint("LEFT", x + icon + gap, 0)
+                self.label:SetWidth(max(1, text + 1))
+            end
+        else
+            self.label:SetWidth(0)
+        end
     end
     local function AutoWidth(self)
         if not self._auto then return end
         CapFont(self)
         FullSize(self.label)                    -- medir com a letra ja encolhida daria um botao estreito
-        local icon = self.icon and self.icon:IsShown() and self.icon:GetWidth() + 4 or 0
-        self:SetWidth(max(48, ceil(Natural(self.label)) + icon + max(26, h)))
+        self:SetWidth(self:Needs())
+    end
+
+    -- largura em que o texto de agora (e o icone) cabe inteiro, sem tocar nas pontas
+    function b:Needs()
+        CapFont(self)
+        FullSize(self.label)
+        local icon = self.icon and self.icon:IsShown() and self.icon:GetWidth() + 5 or 0
+        local bh = self:GetHeight() or 0
+        local ends = quiet and 26 or 2 * floor((bh >= 4 and bh or h) * 1.05 * 0.62)
+        return max(48, ceil(Natural(self.label)) + icon + max(26, ends))
     end
 
     function b:Skin()
@@ -913,7 +938,6 @@ function Kit.Button(parent, label, w, h, onClick, tip, kind)
         if icon then
             local n = max(10, (self:GetHeight() or h) - 9)
             self.icon:SetSize(n, n)
-            self.icon:SetPoint("LEFT", plate and 9 or 6, 0)
             SetIcon(self.icon, icon, quiet and "text" or "btnText")
         end
         AutoWidth(self)

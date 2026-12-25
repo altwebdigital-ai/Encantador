@@ -711,16 +711,22 @@ do  -- mais procurados: ja na lista, um clique e o preco
     local at for i, r in ipairs(pane.list:GetItems()) do if r.auto and not at then at = i end end
     local before = NS.Copy(NS.DB().answers.prices) pane.list.rows[at]:Click() step() eq(pane.of.id, w[1].id, "abre com o encantamento") eq(pane.save.label and pane.save.label:GetText() or "Gravar preço", "Gravar preço", "botao")
     local n = #NS.Answers.Commands() pane.cost:SetText("2g") press(pane, "Gravar preço") eq(NS.Answers.Price(w[1].id), "2g", "grava so o preco") eq(#NS.Answers.Commands(), n, "sem criar comando")
-    NS.DB().answers.prices = before step()
-    commit(pane.std, "1g") eq(NS.DB().answers.stdPrice, "1g", "preco padrao nesta tela") commit(pane.std, "") step()
+    NS.DB().answers.prices = NS.Copy(before) step()
+    -- a caixa da propria linha: cada encantamento com o seu
+    local row, nxt = pane.list.rows[at], pane.list.rows[at + 1] local id = row.item.id
+    commit(row.price, "3g") step() eq(NS.Answers.Price(id), "3g", "preco na linha") eq(row.price:GetText(), "3g", "fica escrito")
+    if nxt and nxt.item and nxt.item.id then ok(NS.Answers.Price(nxt.item.id) ~= "3g", "so neste") end
+    commit(row.price, "") step() eq(NS.Answers.Price(id), nil, "apagar tira o preco")
+    for _, r in ipairs(pane.list:GetItems()) do if r.auto then local got = NS.Match.Resolve(r.cmd:sub(2)) ok(#got == 1 and got[1] == r.id, "a palavra acha este: " .. r.cmd) end end
+    NS.DB().answers.prices = NS.Copy(before) step()
 end
 do  -- palavra do jogador: encantamento + preco, sem texto
     local before = NS.Copy(NS.DB().answers.prices) local id = NS.Prof.All({ learned = true })[1].id
     press(pane, "Novo") pane.cmd:SetText("minha") pane.of:Pick(id) pane.cost:SetText("5g") press(pane, "Adicionar") step()
     local all = NS.Answers.Commands() eq(all[#all].cmd, "!minha", "poe o ! sozinho") eq(all[#all].id, id, "liga ao encantamento") eq(NS.Answers.Price(id), "5g", "grava o preco")
-    ok(sees(pane.list, "materiais e 5g"), "a linha diz o que manda")
+    ok(pane.list.rows[#all].price:GetText() == "5g", "a linha mostra o preco")
     pane.list.rows[#all]:Click() step() eq(pane.of.id, id, "abre para editar") eq(pane.cost:GetText(), "5g", "com o preco") pane.cost:SetText("8g") press(pane, "Gravar") eq(NS.Answers.Price(id), "8g", "muda o preco")
-    NS.Answers.RemoveCommand(#all) NS.DB().answers.prices = before step()
+    NS.Answers.RemoveCommand(#all) NS.DB().answers.prices = NS.Copy(before) step()
 end
 spy("Answers", "RemoveCommand") pane.list.rows[4].x:Click() ok(not calls["Answers.RemoveCommand"], "pergunta") T.advance(1) pane.list.rows[4].x:Click() step() called("Answers.RemoveCommand", 4)
 press(pane, "Importar") pane.import.box:SetValue("!a,b\nruim") press(pane, "Juntar aos meus") eq(#NS.Answers.Commands(), 4, "importou") ok(sees(pane, "linha 2"), "diz a linha ruim") press(pane, "Trocar todos") eq(#NS.Answers.Commands(), 4, "trocar pergunta") T.answer(true) step() eq(#NS.Answers.Commands(), 1, "trocou")

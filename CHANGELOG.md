@@ -29,7 +29,7 @@ do comportamento deles; nenhum código ou texto copiado).
   comandos automáticos; barra na janela de troca; portais e comida de mago.
 - Comandos por sussurro: `!fiery`, `!crusader`, `!15 agi`... respondem os
   materiais com link, um por linha, e o seu preço no fim. Vale para tudo que
-  você aprendeu; dá para criar palavras suas e mudar o preço quando quiser
+  você aprendeu, cada encantamento com o seu preço, e dá para criar palavras suas
   (Mensagens > Comandos !). Os mais procurados que você sabe já vêm na lista. Desligado até você ligar.
 - Pagamentos, gorjetas, gold por hora, melhores clientes e histórico.
 

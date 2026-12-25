@@ -94,9 +94,13 @@ end
 
 -- Largura antes do texto: assim a letra nunca encolhe pra caber na largura velha.
 local function Dress(b, text, icon)
-    b:SetWidth(text == "" and 34 or max(48, TextWidth(text) + 30 + (icon and 19 or 0)))
+    b:SetWidth(text == "" and 34 or max(48, TextWidth(text) + 60))
     b:SetIcon(icon)
     b:SetLabel(text)
+    if text ~= "" then
+        b:SetWidth(b:Needs())
+        b:SetLabel(text)
+    end
 end
 
 local MODE = {

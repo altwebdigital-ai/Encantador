@@ -595,7 +595,7 @@ do
     local fresh = Kit.Button(host, "x", nil, 24) real(fresh.label, fresh, 26) fresh:SetLabel("Desencantar tudo agora")
     local reused = Kit.Button(host, "x", nil, 24) real(reused.label, reused, 26)
     reused:SetLabel("Ok") reused:SetLabel("Desencantar tudo agora")
-    local full = math.ceil(22 * 12 * 0.6) + 26
+    local full = math.ceil(22 * 12 * 0.6) + 2 * math.floor(24 * 1.05 * 0.62)      -- texto + as duas pontas
     check(reused:GetWidth() == full, "1: largura " .. reused:GetWidth() .. ", devia ser " .. full)
     check(fresh:GetWidth() == full, "1: botao novo") check(reused.label._px == 12, "1: letra inteira, veio " .. tostring(reused.label._px))
     reused:SetLabel("Ok") check(reused:GetWidth() == 48, "1: encolhe de volta")

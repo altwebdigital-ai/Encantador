@@ -411,11 +411,6 @@ function cmds.build(pane)
         P.CheckCell(bar, "Também em grupo e guilda", "answers.cmdsGroup"),
         P.CheckCell(bar, "Também os que eu mandar", "answers.cmdsOwn", "Você sussurra !book para alguém e a resposta vai para a pessoa") }
 
-    local cost = top:Flow(6)
-    P.Label(cost, "Meu preço padrão", "text")
-    pane.std = cost:Add(Kit.EditBox(cost, 130, 24, { placeholder = "Ex.: 1g", maxLetters = 60, onCommit = function(v) P.SetOpt("answers.stdPrice", P.Trim(v)) Refresh() end }))
-    P.Label(cost, "vale para tudo que não tem preço próprio")
-
     local foot = P.Dock(pane, "BOTTOM", 7)
     pane.foot = foot
     local edit = foot:Flow(6)
@@ -468,6 +463,7 @@ function cmds.build(pane)
         columns = {
             { key = "cmd", label = "Comando", width = 130, color = "accent" },
             { key = "reply", label = "Resposta", flex = true },
+            { key = "price", label = "Meu preço", width = 118, tip = "Quanto você cobra por este encantamento. Vale na hora." },
             { key = "size", label = "Letras", width = 60, align = "RIGHT", color = "dim", tip = "Acima de 255 a resposta sai em mais de uma linha" },
             { key = "x", label = "", width = 20 },
         },
@@ -483,6 +479,11 @@ function cmds.build(pane)
                 end)
             end)
             row:Place(row.x, "x")
+            -- o preco e deste encantamento; a linha pode trocar de dono ao rolar, por isso guarda quem e
+            row.price = Kit.EditBox(row, 108, 22, { placeholder = "Ex.: 5g", maxLetters = 60, onCommit = function(v)
+                if row.priceOf then Do("Answers", "SetPrice", row.priceOf, P.Trim(v), true) end
+            end })
+            row:Place(row.price, "price")
         end,
         onClick = function(r)
             if r.title then return end
@@ -493,17 +494,25 @@ function cmds.build(pane)
         draw = function(row, r)
             local c = row.cells
             row.x:SetShown(r.i ~= nil)
+            if row.priceOf ~= r.id then
+                if row.price.focused then row.price:ClearFocus() end        -- grava no dono antigo
+                row.priceOf = r.id
+            end
+            row.price:SetShown(r.id ~= nil)
+            if r.id and not row.price.focused then
+                local own = List(P.Opt("answers.prices"))[r.id]
+                row.price:SetValue(own and own.charge ~= false and Str(own.text) or nil)
+            end
             if r.title then
                 c.cmd:SetText("")
-                c.reply:SetText(Kit.Hex("accent") .. NS.T("Mais procurados que você aprendeu: já respondem sozinhos. Clique para pôr o seu preço.") .. "|r")
+                c.reply:SetText(Kit.Hex("accent") .. NS.T(r.title) .. "|r")
                 c.size:SetText("")
                 return
             end
             local n = Num(Do("Msg", "Length", r.reply)) or #r.reply
             c.cmd:SetText(r.cmd)
             if r.id then
-                local price, charge = Do("Answers", "Price", r.id)
-                c.reply:SetText(NS.T("%s: materiais e %s", Enchant(r.id), price and charge and price or NS.T("sem preço fixo")))
+                c.reply:SetText(Enchant(r.id))
                 c.size:SetText("")
                 return
             end
@@ -520,10 +529,12 @@ function cmds.refresh(pane)
     local rows = {}
     for i, r in ipairs(List(Do("Answers", "Commands"))) do rows[i] = { i = i, cmd = Str(r.cmd) or "?", reply = Str(r.reply) or "", id = r.id } end
     if pane.at and not rows[pane.at] then EditCommand(pane) end
-    Fill(pane.std, P.Opt("answers.stdPrice"))
     local wanted = List(Do("Answers", "Popular"))
-    if #wanted > 0 then rows[#rows + 1] = { title = true, reply = "", cmd = "" } end
-    for _, w in ipairs(wanted) do rows[#rows + 1] = { cmd = w.cmd, id = w.id, reply = "", auto = true } end
+    for _, g in ipairs({ { wanted, "Mais procurados que você aprendeu: já respondem sozinhos" },
+        { List(Do("Answers", "Others")), "Os outros que você aprendeu" } }) do
+        if #g[1] > 0 then rows[#rows + 1] = { title = g[2], reply = "", cmd = "" } end
+        for _, w in ipairs(g[1]) do rows[#rows + 1] = { cmd = w.cmd, id = w.id, reply = "", auto = true } end
+    end
     pane.list:SetItems(rows)
     pane.import.box:Fit()
     pane.blank:Set(#rows == 0 and "Nenhum comando. Escreva um embaixo, ou volte com os de fábrica." or nil, "Pôr os de fábrica",
@@ -1192,9 +1203,9 @@ function Page.Card()
 end
 
 NS.Locale.Add({
-    ["Meu preço padrão"] = "My standard price", ["vale para tudo que não tem preço próprio"] = "for everything without its own price",
-    ["Mais procurados que você aprendeu: já respondem sozinhos. Clique para pôr o seu preço."] = "Most wanted you have learned: they already answer. Click one to set your price.",
-    ["ou um texto seu"] = "or your own text", ["Preço: 5g"] = "Price: 5g", ["%s: materiais e %s"] = "%s: materials and %s", ["sem preço fixo"] = "no fixed price",
+    ["Meu preço"] = "My price", ["Quanto você cobra por este encantamento. Vale na hora."] = "What you charge for this enchant. Takes effect at once.", ["Os outros que você aprendeu"] = "The others you have learned",
+    ["Mais procurados que você aprendeu: já respondem sozinhos"] = "Most wanted you have learned: they already answer",
+    ["ou um texto seu"] = "or your own text", ["Preço: 5g"] = "Price: 5g", 
     ["Cada material sai com link numa linha, e o seu preço no fim"] = "Each material goes out as a link on its own line, with your price at the end",
     ["Responder sozinho quando alguém sussurrar os seus comandos?"] = "Answer by itself when someone whispers your commands?",
     ["Com encantamento: responde os materiais, um por linha, e o seu preço. Sem ele: responde o seu texto ([12345] vira o link do item)."] = "With an enchant: answers the materials, one per line, and your price. Without: answers your text ([12345] becomes the item link).",
