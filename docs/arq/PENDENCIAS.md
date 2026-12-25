@@ -31,3 +31,19 @@ Facts about the REAL modules that differ from, or add to, the specs. Screen buil
 - `C_ChatInfo.PerformEmote` / emote from code; group list ready within 10 s of login.
 - `FCF_OpenNewWindow` taint; sound kits 5958, 7194, 8959.
 - `MenuUtil`, colour picker, `SetBinding`, `SetResizeBounds`, Esc order of `UISpecialFrames`.
+
+## Added after the second wave of reports
+
+### Real shapes
+- Queue list item also has `key, guard, reason, extra`. Extra API: `Guard.Allow`, `Guard.IsAllowed`, `Guard.SetsReadable`, `Queue.Snooze`, `Queue.CAST_MODE`. Without an item guid, "Guardar peça" and "Desencantar mesmo assim" return false: the screen says so. `filaChar` also has `session`, `total.mats`. Only the LEFT mouse button arms the disenchant button. The Queue already hides and restores its window around combat: screens do not duplicate that.
+- QueueWindow must expose `IsShown()`; its X calls `Queue.Snooze()`; `Close()` alone does not snooze.
+- Trade: `Trade.Reread`, `Trade.Entry(id)`, `Trade.MissingText`, `Trade.Fake`; `Trade.State().accepted = { mine, theirs }`, `casts = { [id] = n }`. Payments use `src = "troca:<time>-<n>"`.
+- Apply: `Apply.Armed()` (text "Substituir X?"), `Apply.Casting`, `Apply.KindOf`, `Apply.OpenGame`, `Apply.CloseGame` (call when the Encantar page closes). Convert: `Convert.Place(frame, dx, dy)` puts its standalone holder beside the trade window; `Convert.Holder()`. Craft: `Craft.Open()`.
+- New signals: `APLICAR`, `CONVERTEU(id, n)`, `OFICIO(line)`. New char data: `apply.diff`.
+- Vocab extras: `Vocab.SLOT_EN`, `Vocab.Fold`, `Vocab.Capital`, `Vocab.Trim`. People: `People.IgnoredText`, `People.MAX_NAME`. City: `City.SameFaction`.
+- Player text: `string.lower`, `%s`, `%a`, `%d` corrupt accented bytes: use `Vocab.Lower` / `Vocab.Trim`.
+
+### To verify in game (add)
+- Disenchant button: order PreClick, action, PostClick; `target-bag` / `target-slot` with spell 13262; `useOnKeyDown`; order of SENT, SUCCEEDED, LOOT_READY and the item leaving the bag; `SPELL_FAILED_*` texts equal to `UI_ERROR_MESSAGE`; `IsUsableItem` on gear; inventory slot 18. First test with a worthless green.
+- `CraftEnchant(id, 1, nil, ItemLocation)` with Enchanting closed; `TradeRecipientItem7ItemButton` / `ClickTargetTradeButton(7)`; whether add-on code may answer the replace-enchant popup; 6th return of `GetTradeTargetItemInfo`; `type=item` with `item:ID` on essences.
+- `GetUnitName(unit, true)` format; `ChatFrameUtil.SendTell`; non-English recipe name formats.
