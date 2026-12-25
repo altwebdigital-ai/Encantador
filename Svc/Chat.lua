@@ -537,6 +537,25 @@ local function RecipeNames(ids)
     return names
 end
 
+local function AllSure(read)
+    for _, id in ipairs(read.ids) do
+        if not Table(read.sure)[id] then return false end
+    end
+    return #read.ids > 0
+end
+
+-- "ench crusader", "+7 stam chest": so o encantamento, sem palavra de pedido, vale
+-- como pedido (words.genLearned). O Match tira a certeza de conversa que so cita um
+-- encantamento, mas nao quando ha palavra de encantar ou link: ai le de novo sem eles.
+local function Bare(text, read)
+    if not AllSure(read) then return false end
+    if not read.hasEnchant then return true end
+    local enchant = Table(NS.Vocab and NS.Vocab.ENCHANT_WORDS)
+    local rest = Lower(Visible(text)):gsub("[%w\128-\255]+", function(w) return enchant[w] and "" or nil end)
+    local again = Call("Match", "Read", rest)
+    return type(again) == "table" and AllSure(CopyRead(again))
+end
+
 -- os passos 1 a 12 da spec; para na primeira recusa, menos com all
 local function Judge(verdict, text, author, source, all)
     local svc, words = NS.DB().svc, NS.DB().words
@@ -609,12 +628,12 @@ local function Judge(verdict, text, author, source, all)
         end
     end
 
-    -- 8
+    -- 8: so anota o acerto. Quem decide se o gatilho vale como palavra de encantar
+    -- e de pedido e o Match.Read (os de fabrica, "ench" e "chanter", nao valem).
     for _, word in ipairs(Chat.Words("trigger")) do
         local from, to = Find(said, word, "gatilho")
         if from then
             verdict.triggers[#verdict.triggers + 1] = { word = word, list = "trigger", from = from, to = to }
-            read.hasEnchant, read.hasRequest = true, true
             if not all then break end
         end
     end
@@ -633,11 +652,8 @@ local function Judge(verdict, text, author, source, all)
     if hit then
         pass = true
     elseif #read.ids > 0 or #read.maybe > 0 then
-        local allSure = #read.ids > 0
-        for _, id in ipairs(read.ids) do
-            if not read.sure[id] then allSure = false end
-        end
-        pass = (read.hasRequest or read.hasEnchant or (words.genLearned and allSure)) and true or false
+        pass = (read.hasRequest or (read.hasEnchant and svc.strict == "amplo")
+            or (words.genLearned and Bare(text, read))) and true or false
     elseif #read.unlearned > 0 and words.genUnlearned then
         reason = "nao_aprendida"
     elseif read.hasEnchant and (read.hasRequest or svc.strict == "amplo") then
