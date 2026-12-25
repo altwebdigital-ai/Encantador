@@ -568,15 +568,42 @@ local function Verified(order)
     return at ~= nil and NS.Now() - at >= 0 and NS.Now() - at < VERIFIED
 end
 
+-- sei algum encantamento para esta peca? Arma de duas maos aceita os de arma
+-- comum (menos os so de uma mao); quem diz so "weapon" pode ter uma de duas maos.
+local function KnowsSlot(slot)
+    local function Any(where, twoHanded)
+        for _, r in ipairs(Table(Call("Prof", "All", { learned = true, slot = where }))) do
+            if not twoHanded or Call("Prof", "OneHandOnly", r.id) ~= true then return true end
+        end
+        return false
+    end
+    return Any(slot) or (slot == "2h" and Any("weapon", true)) or (slot == "weapon" and Any("2h"))
+end
+
+-- o pedido e de algo que eu nao sei fazer? So afirma com a lista de receitas lida.
+local function Lacking(order)
+    if order.service then return false end
+    if #Table(order.ids) > 0 or #Table(order.maybe) > 0 or #Table(order.asked) > 0
+        or next(Table(order.items)) ~= nil then return false end
+    if (tonumber((Call("Prof", "Count"))) or 0) == 0 then return false end
+    if #Table(order.unlearned) > 0 then return true end      -- disse qual: nao aprendi
+    local named = false
+    for slot, on in pairs(Table(order.slots)) do
+        if on then
+            if KnowsSlot(slot) then return false end
+            named = true
+        end
+    end
+    return named
+end
+
+Group.Lacking = Lacking      -- a tela de aviso usa a mesma regra do botao
+
 -- o que o proximo clique faria: "semreceita", "nivel", "cidade", "convidar", "verificar"
 local function Plan(order)
     local svc = NS.DB().svc
     local mine = order.state == "ativo" or order.manual
-    if svc.warnNoMatch and not mine and not order.warned and next(Table(order.slots)) ~= nil
-        and #Table(order.ids) == 0 and #Table(order.maybe) == 0 and #Table(order.asked) == 0
-        and next(Table(order.items)) == nil then
-        return "semreceita"
-    end
+    if svc.warnNoMatch and not mine and not order.warned and Lacking(order) then return "semreceita" end
     if not svc.cityCheck then return "convidar" end
     local level = tonumber(order.level) or tonumber(Table(Call("Who", "Result", order.name)).level)
     if svc.minLevelOn and not mine and not order.levelOk and level and level < Setting("minLevel", 1, 100) then

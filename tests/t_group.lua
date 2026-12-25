@@ -83,7 +83,7 @@ NS.Match = {
     Find = function(t, c) return t:find("%f[%w]" .. c .. "%f[%W]") end,
     Normalize = function(t) return " " .. t:lower() .. " " end,
 }
-NS.Prof = { Available = function(id) return not unavailable[id] end, IsFav = function(id) return id == 2 end, Link = function(id) return "L" .. id end }
+NS.Prof = { Count = function() return 2, 2 end, All = function() return {} end, Available = function(id) return not unavailable[id] end, IsFav = function(id) return id == 2 end, Link = function(id) return "L" .. id end }
 local city, who = {}, {}
 NS.City = {
     Mine = function() return city.mine end, Name = function(t) return "Cidade " .. t end,
@@ -624,5 +624,45 @@ Group.Push("ana maria")
 T.advance(20)
 EncantadorDB, EncantadorCharDB = nil, nil
 ok(Group.Free() >= 0, "banco zerado")
+
+-- 11. "nao tenho encantamento para isso", com Prof e Match de verdade -------------------------------------
+C_Spell = { GetSpellDescription = function() return "" end, GetSpellName = function() end, RequestLoadSpellData = function() end }
+local MATS = { { 10940, 5 } }
+local CAT = { [7009] = { name = "Enchant Weapon - Lifestealing", en = "Enchant Weapon - Lifestealing", locale = "enUS", reagents = MATS } }
+local function real(recipes)
+    G.others, G.invites = {}, {}
+    EncantadorDB, EncantadorCharDB = { catalogo = { recipes = CAT } }, { prof = { recipes = recipes } }
+    local ns = T.load(base, { "Core.lua", "Data/Mats.lua", "Data/Enchants.lua", "Data/Vocab.lua", "Bags.lua", "Prof.lua",
+        "Svc/People.lua", "Svc/City.lua", "Svc/Match.lua", "Svc/Group.lua" })
+    ns.Orders = { Get = function(k) return orders[k] end, Find = function(n) return orders[ns.People.Key(n)] end }
+    T.advance(5)
+    local n = 0
+    return function(text)
+        n = n + 1
+        local read = ns.Match.Read(text)
+        local o = order("Cliente " .. string.char(96 + n), { ids = read.ids, sure = read.sure, maybe = read.maybe,
+            unlearned = read.unlearned, slots = read.slots, text = text })
+        local first = ns.Group.Push(o.key)
+        if first == "aviso" then eq(ns.Group.Push(o.key), "convidado", "segundo clique convida: " .. text) end
+        T.advance(130)
+        return first
+    end
+end
+local push = real({
+    [7002] = { name = "Enchant Weapon - Crusader", reagents = MATS },
+    [7005] = { name = "Enchant Boots - Minor Speed", reagents = MATS },
+})
+eq(push("wtb enchant boots"), "convidado", "peca que eu sei: sem aviso")
+eq(push("wtb enchant cloak"), "aviso", "peca que eu nao sei: avisa")
+eq(push("wtb enchant boots and cloak"), "convidado", "sei uma das pecas")
+eq(push("wtb enchant 2h"), "convidado", "duas maos aceita encantamento de arma")
+eq(push("lf ench crusader"), "convidado", "encantamento que eu sei")
+eq(push("lf ench weapon lifestealing"), "aviso", "encantamento que eu nao sei, mesmo sabendo outros de arma")
+eq(push("lf ench lifestealing"), "aviso", "idem sem dizer a peca")
+eq(push("lf enchanter"), "convidado", "pedido geral")
+eq(Group.Push(order("Zeca Rio", { service = "portal", unlearned = { 7009 } }).key), "convidado", "pedido de mago nao passa por aqui")
+push = real({})
+eq(push("wtb enchant boots"), "convidado", "receitas nunca lidas: nao afirma nada")
+eq(push("lf ench lifestealing"), "convidado", "nem do encantamento pelo nome")
 
 T.done("t_group")
