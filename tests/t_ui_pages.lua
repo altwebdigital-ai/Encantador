@@ -349,7 +349,7 @@ local FILES = { "Core.lua", "Data/Mats.lua", "Data/DETable.lua", "Data/Enchants.
     "Svc/People.lua", "Svc/City.lua", "Svc/Match.lua", "Svc/Msg.lua", "Svc/Orders.lua", "Svc/Group.lua", "Svc/Who.lua", "Svc/Chat.lua",
     "Svc/Answers.lua", "Svc/Mage.lua", "Svc/Ledger.lua", "Svc/Stats.lua", "Svc/Log.lua", "Svc/Ads.lua", "Svc/Trade.lua",
     "Enchant/Apply.lua", "Enchant/Convert.lua", "Enchant/Craft.lua",
-    "UI/Kit.lua", "UI/KitExtra.lua", "UI/Recipes.lua", "UI/Enchant.lua", "UI/Shop.lua", "UI/History.lua", "UI/Messages.lua" }
+    "UI/Kit.lua", "UI/KitExtra.lua", "UI/EnchantIcon.lua", "UI/Recipes.lua", "UI/Enchant.lua", "UI/Shop.lua", "UI/History.lua", "UI/Messages.lua" }
 local NS, Kit
 local function start(empty)
     -- jogo novo: o addon de antes nao ouve nem conta mais nada

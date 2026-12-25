@@ -595,14 +595,14 @@ do
     local fresh = Kit.Button(host, "x", nil, 24) real(fresh.label, fresh, 26) fresh:SetLabel("Desencantar tudo agora")
     local reused = Kit.Button(host, "x", nil, 24) real(reused.label, reused, 26)
     reused:SetLabel("Ok") reused:SetLabel("Desencantar tudo agora")
-    local full = math.ceil(22 * 12 * 0.6) + 2 * math.floor(24 * 1.05 * 0.62)      -- texto + as duas pontas
+    local full = math.ceil(22 * 12 * 0.6) + 2 * Kit.PlatePad(9999, 24) + 2      -- texto + as duas pontas
     check(reused:GetWidth() == full, "1: largura " .. reused:GetWidth() .. ", devia ser " .. full)
     check(fresh:GetWidth() == full, "1: botao novo") check(reused.label._px == 12, "1: letra inteira, veio " .. tostring(reused.label._px))
-    reused:SetLabel("Ok") check(reused:GetWidth() == 48, "1: encolhe de volta")
+    reused:SetLabel("Ok") check(reused:GetWidth() == math.max(48, math.ceil(2 * 12 * 0.6) + 2 * Kit.PlatePad(9999, 24) + 2), "1: encolhe de volta")
 
     -- a letra nunca fica mais alta que o botao, e a largura e medida com ela
     local low = Kit.Button(host, "x", nil, 20) real(low.label, low, 26) low:SetLabel("Por tudo")
-    Kit.SetFontScale(1.6) check(low.label._px == 16, "1: letra 160% em botao de 20 px: " .. low.label._px) check(low:GetWidth() == math.ceil(8 * 16 * 0.6) + 26, "1: largura com ela") check(reused.label._px == 19, "1: em botao de 24 px, inteira")
+    Kit.SetFontScale(1.6) check(low.label._px == 16, "1: letra 160% em botao de 20 px: " .. low.label._px) check(low:GetWidth() == math.ceil(8 * 16 * 0.6) + 2 * Kit.PlatePad(9999, 20) + 2, "1: largura com ela") check(reused.label._px == 19, "1: em botao de 24 px, inteira")
     Kit.SetFontScale(1) check(low.label._px == 12, "1: volta")
 
     -- 2. fila e pilha: na troca de letra e de idioma, com o tamanho final dos botoes

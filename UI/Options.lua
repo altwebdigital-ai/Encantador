@@ -339,6 +339,7 @@ do  -- Troca -----------------------------------------------------------------
     O("check", "apply.confirmReplace", "Perguntar antes de substituir no meu", "Ask before replacing on mine", "O mesmo cuidado para os seus itens.", "The same care for your own items.")
     O("check", "apply.autoConfirm", "Responder a caixa do jogo", "Answer the game's box", "Depois do seu segundo clique, confirma sozinho a pergunta do jogo. Nunca responde a um encanto feito fora daqui.", "After your second click, confirms the game's question for you. Never answers for an enchant made elsewhere.")
     O("check", "apply.warnGrey", "Avisar quando não sobe perícia", "Warn when there is no skill-up", "Mostra quando a receita já ficou cinza.", "Shows when the recipe is already grey.")
+    O("check", "apply.profBar", "Faixa na janela de Encantamento", "Strip on the Enchanting window", "Embaixo da janela do jogo: custo da receita, o seu preço e os atalhos do Encantador.", "Under the game's window: recipe cost, your price and Encantador's shortcuts.")
     O("check", "apply.openWith", "Abrir junto com a profissão", "Open with the profession", "Ao abrir Encantamento, mostra a página Encantar.", "Opening Enchanting shows the Enchant page.")
     O("check", "apply.closeGame", "Fechar a janela do jogo depois", "Close the game's window afterwards", "Se o add-on abriu a janela de Encantamento, fecha quando você sair da página.", "If the add-on opened the Enchanting window, closes it when you leave the page.")
     S("Página Encantar", "Enchant page")
@@ -401,6 +402,9 @@ do  -- Desencantar -----------------------------------------------------------
         { "tipVerdict", "Melhor uso", "Best use", "Compara desencantar, casa de leilões e vendedor.", "Compares disenchanting, auction house and vendor." },
         { "tipReal", "Meus resultados", "My results", "O que saiu de verdade quando você desencantou este item.", "What really came out when you disenchanted this item." },
         { "tipDist", "Quantidade de cada vez", "Amount each time", "Detalha os seus resultados por quantidade.", "Breaks your results down by amount." },
+        { "tipAh", "Preço na casa de leilões", "Auction house price", "Em qualquer item, com a fonte e a idade.", "On any item, with source and age." },
+        { "tipStack", "Preço da pilha inteira", "Whole stack price", "Soma quando há mais de um no mesmo espaço.", "Adds up when there is more than one in the slot." },
+        { "tipVendor", "Quanto o vendedor paga", "What the vendor pays", "O preço de venda para um mercador do jogo.", "The price a game merchant pays." },
         { "tipSources", "De onde vem o material", "Where the material comes from", "Num material, os itens que mais o deram a você.", "On a material, the items that gave it to you most." },
         { "tipZero", "Linhas sem dado", "Lines without data", "Mostra também quando ainda não há preço ou resultado.", "Also shows them when there is no price or result yet." },
     }) do
@@ -1789,6 +1793,10 @@ local function BuildPage(key)
     b.frame:Hide()
     b.frame:SetPoint("TOPLEFT")
     b.frame:SetPoint("TOPRIGHT")
+    b.more = Kit.Button(b.frame, "", nil, 24, function()
+        SetMore(key, not MoreOpen(key))
+        Relayout()
+    end, "Ajustes finos. O que está à vista já basta para a maioria.")
     local last
     for _, def in ipairs(DEF) do
         if def.page == key then
@@ -1808,6 +1816,27 @@ local function BuildPage(key)
     return b
 end
 
+-- O ajuste fino: fica guardado atras de "Mais opções" no fim da pagina. A busca e
+-- Options.Jump abrem sozinhas quando a opcao procurada esta aqui.
+local EXTRA = {}
+for name in ([[
+ui.away ui.awayOn ui.scaleAuto ui.opacity ui.locked ui.hideCombat ui.clickSound cores news.auto
+svc.inInstance relay.on svc.chDefense svc.chServices svc.chWorld svc.chOther svc.general svc.hideCities words.genLearned words.genFav words.genUnlearned words.genCity words.genLinks
+svc.alert svc.lifetime svc.dedupe svc.keepHours svc.tradeTop svc.useTarget svc.autoAsked svc.jobFromTrade svc.popupNewest svc.popupWhisper hl.all hl.text hl.bar hl.alpha hl.block hl.icon people.useGlobal
+svc.autoGeneral svc.skipCities svc.bypassMax svc.toRaid svc.inviteDelay svc.reinvite svc.trimRealm svc.accept svc.acceptOnly svc.msgDelay svc.welcomeManual svc.welcomeWhisper svc.welcomeHelp svc.orderOnJoin svc.delayOrder mark.float
+trade.count trade.whenOff trade.autoOrder trade.useMine trade.expense trade.announce apply.autoConfirm apply.closeGame apply.q1 apply.q2 apply.q3 apply.q4 apply.d1 apply.d2 apply.d3 apply.d4
+fila.snooze fila.chat guard.maxIlvl guard.enchanted guard.onlyBound guard.margin guard.confirmValue learn.weight de.keepMats de.tipKey de.tipMax de.tipID de.tipIlvl de.tipTitle de.tipRange de.tipDist de.tipZero de.tipSources de.tipReal de.tipAll
+ah.sound ah.weapon ah.armor ah.minSales ah.maxStockDays ah.pages ah.perMinute ah.quoteSeconds char:compras.useBags prices.useAux prices.baitPct prices.useVendor
+msg.plainMats msg.plainEnchants msg.lower msg.shortMoney msg.greetBook msg.whisperMats msg.spamWarn msgPag.route msgPag.emote msgPag.debounce answers.cmdsGroup answers.cmdsOwn answers.common.preco answers.common.mats answers.common.pode answers.guild answers.whisperReply answers.invite answers.addOrder answers.delay answers.stdPrice char:ads.auto char:ads.lfw log.max log.keep log.clearOnClose
+]]):gmatch("%S+") do EXTRA[name] = true end
+local function IsExtra(def) return EXTRA[def.key or ""] or EXTRA[def.id or ""] or false end
+local function MoreOpen(key) return Table(NS.DB().ui.moreOptions)[key] == true end
+local function SetMore(key, on)
+    local all = NS.DB().ui.moreOptions
+    if type(all) ~= "table" then all = {} NS.DB().ui.moreOptions = all end
+    all[key] = on or nil
+end
+
 -- Poe as pecas em 1 a 3 colunas, linha por linha, e mede as secoes.
 local function LayoutPage(b)
     local width = scroll.content:GetWidth() or 0
@@ -1816,12 +1845,18 @@ local function LayoutPage(b)
     local least = floor(270 * max(1, Font()))
     local cols = max(1, min(3, floor((inner + GAP) / (least + GAP))))
     local cw = floor((inner - GAP * (cols - 1)) / cols)
-    local y = 0
+    local y, kept = 0, 0
+    local open = MoreOpen(b.key)
     for _, s in ipairs(b.sections) do
-        local at, line, col = 0, 0, 0
+        local at, line, col, any = 0, 0, 0, false
         for _, it in ipairs(s.items) do
             local f = it.frame
             local hide = f.hiddenWhen and f.hiddenWhen() or false
+            if not hide and IsExtra(it.def) then
+                kept = kept + 1
+                hide = not open
+            end
+            any = any or not hide
             f:SetShown(not hide)
             if not hide then
                 local full = it.def.full
@@ -1834,11 +1869,22 @@ local function LayoutPage(b)
                 col = full and cols or col + 1
             end
         end
-        s.box:ClearAllPoints()
-        s.box:SetPoint("TOPLEFT", 0, -y)
-        s.box:SetPoint("TOPRIGHT", 0, -y)
-        s.box:SetHeight(at + line + MARGIN)
-        y = y + at + line + MARGIN + 12
+        s.box:SetShown(any)
+        if any then
+            s.box:ClearAllPoints()
+            s.box:SetPoint("TOPLEFT", 0, -y)
+            s.box:SetPoint("TOPRIGHT", 0, -y)
+            s.box:SetHeight(at + line + MARGIN)
+            y = y + at + line + MARGIN + 12
+        end
+    end
+    b.more:SetShown(kept > 0)
+    if kept > 0 then
+        b.more:SetIcon(open and "up" or "down")
+        b.more:SetLabel(open and NS.T("Menos opções") or NS.T("Mais opções (%d)", kept))
+        b.more:ClearAllPoints()
+        b.more:SetPoint("TOPLEFT", 0, -y)
+        y = y + 24 + 12
     end
     b.frame:SetHeight(max(1, y - 12))
     scroll:SetContentHeight(max(1, y - 12))
@@ -1929,6 +1975,7 @@ function Options.Jump(name)
     local def, key = Find(name)
     if not key then return false end
     if searchBox:GetText() ~= "" then searchBox:SetValue(nil) end
+    if def and IsExtra(def) then SetMore(key, true) end
     OpenPage(key)
     if not def then return true end
     for _, s in ipairs(built[key].sections) do
@@ -2147,6 +2194,7 @@ NS.Slash("opcoes", function(arg)
 end, "abre as opções (com uma palavra: vai direto na opção)")
 
 NS.Locale.Add({
+    ["Mais opções (%d)"] = "More options (%d)", ["Menos opções"] = "Fewer options", ["Ajustes finos. O que está à vista já basta para a maioria."] = "Fine tuning. What is in sight is enough for most people.",
     ["Ligar tudo de novo"] = "Turn everything back on",
     ["Está tudo desligado. Este botão liga de novo o que estava ligado antes."] = "Everything is off. This button turns back on what was on before.",
     ["Página"] = "Page", ["Cartão"] = "Card", ["Contorno"] = "Outline", ["Título"] = "Title", ["Letra"] = "Text", ["Letra secundária"] = "Secondary text",

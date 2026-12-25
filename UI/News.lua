@@ -18,6 +18,11 @@ local News = {}
 NS.UI.News = News
 
 News.LIST = {
+    { v = "0.1.1", date = "25/12/2026", items = {
+        { kind = "novo", text = "Tooltip em qualquer item: preço na casa de leilões, da pilha inteira e do vendedor.", setting = "de.tip" },
+        { kind = "novo", text = "Faixa embaixo da janela de Encantamento, com custo, o seu preço e atalhos.", setting = "apply.profBar" },
+        { kind = "melhor", text = "Botões padronizados e opções mais simples: o ajuste fino fica em Mais opções." },
+    } },
     { v = "0.1.0", date = "25/12/2026", items = {
         { kind = "novo", text = "Um add-on só para encantar e desencantar, no lugar de Enchanting4Ever, ProEnchanters e DisenchanterPlus. Tudo numa janela: /enc." },
         { kind = "novo", text = "Pedidos do chat viram uma lista com o encantamento, os materiais e o convite.", setting = "svc.strict" },
@@ -477,6 +482,9 @@ NS.On("PLAYER_REGEN_ENABLED", function() if NS.loggedIn and not tried then NS.Af
 NS.Slash("novidades", function() News.Open() end, "mostra o que mudou em cada versão")
 
 NS.Locale.Add({
+    ["Tooltip em qualquer item: preço na casa de leilões, da pilha inteira e do vendedor."] = "Tooltip on any item: auction price, whole stack and vendor.",
+    ["Faixa embaixo da janela de Encantamento, com custo, o seu preço e atalhos."] = "Strip under the Enchanting window, with cost, your price and shortcuts.",
+    ["Botões padronizados e opções mais simples: o ajuste fino fica em Mais opções."] = "Uniform buttons and simpler options: fine tuning is under More options.",
     ["Um add-on só para encantar e desencantar, no lugar de Enchanting4Ever, ProEnchanters e DisenchanterPlus. Tudo numa janela: /enc."] =
         "One add-on for enchanting and disenchanting, replacing Enchanting4Ever, ProEnchanters and DisenchanterPlus. Everything in one window: /enc.",
     ["Pedidos do chat viram uma lista com o encantamento, os materiais e o convite."] =

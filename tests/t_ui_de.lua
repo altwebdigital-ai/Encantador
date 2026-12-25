@@ -504,7 +504,7 @@ end
 
 local FILES = { "Core.lua", "Data/Mats.lua", "Data/DETable.lua", "Sound.lua", "Prices.lua", "Bags.lua", "Prof.lua",
     "DE/Value.lua", "DE/Learn.lua", "DE/Guard.lua", "DE/Queue.lua", "AH/Scan.lua",
-    "UI/Kit.lua", "UI/KitExtra.lua", "UI/Tooltip.lua", "UI/DE.lua", "UI/QueueWindow.lua", "UI/AHTab.lua" }
+    "UI/Kit.lua", "UI/KitExtra.lua", "UI/EnchantIcon.lua", "UI/Tooltip.lua", "UI/DE.lua", "UI/QueueWindow.lua", "UI/AHTab.lua" }
 local NS, Kit, host
 
 -- Sessao nova. opt: empty (sem bolsas nem precos), lib (com LibAHTab), db, char
@@ -687,11 +687,11 @@ do
     local e = NS.DE.Expected(NS.ItemInfo(9821))
     has(s, NS.Money(e.net), "valor liquido") eq(Tip.YieldText(e, 1), "75% Greater Eternal Essence 1-2", "mais provavel primeiro") eq(Tip.YieldText(nil), "", "sem dados")
     s = text(link(9822)) has(s, "Small Glowing Shard  1x = 100%", "epico velho") has(s, "tabela sem fonte") hasnt(s, "AH ", "preso ao pegar nao vai pra AH")
-    eq(text(link(9811)), "", "camisa: nada") eq(text(link(9900)):find("Desencantar") ~= nil, true, "epico normal")
+    ok(text(link(9811)):find("^Preço na AH %(est%.%) = sem preço") and not text(link(9811)):find("Desencantar"), "camisa: so o mercado") eq(text(link(9900)):find("Desencantar") ~= nil, true, "epico normal")
     eq(#Tip.Lines(nil), 0, "nil") eq(#Tip.Lines(T.SECRET), 0, "secreto") eq(#Tip.Lines("|Hspell:1|h"), 0, "nao e item") eq(#Tip.Lines(4444), 0, "desconhecido")
     eq(#Tip.Lines(link(9821), T.SECRET), #Tip.Lines(link(9821)), "contexto secreto")
     NS.Guard.Cant(9823, true)
-    eq(text(link(9823)), "não pode ser desencantado", "recusado pelo jogo")
+    eq(text(link(9823)), "Preço na AH (est.) = sem preço\nnão pode ser desencantado", "recusado pelo jogo")
 
     -- da propria peca: motivo de estar fora, preco pago, presa a alma
     has(text(link(9810), { guid = W.g.epic }), "Fora da fila: esta qualidade está desligada")

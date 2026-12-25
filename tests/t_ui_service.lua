@@ -397,7 +397,7 @@ function GetTargetTradeMoney() return W.gold end
 ERR_TRADE_COMPLETE = "Trade complete."
 
 local ALL = { "Core.lua", "Data/Mats.lua", "Data/DETable.lua", "Data/Enchants.lua", "Data/Vocab.lua", "Prices.lua", "Bags.lua", "Prof.lua",
-    "Sound.lua", "UI/Kit.lua", "UI/KitExtra.lua", "Svc/People.lua", "Svc/City.lua", "Svc/Match.lua", "Svc/Msg.lua", "Svc/Orders.lua",
+    "Sound.lua", "UI/Kit.lua", "UI/KitExtra.lua", "UI/EnchantIcon.lua", "Svc/People.lua", "Svc/City.lua", "Svc/Match.lua", "Svc/Msg.lua", "Svc/Orders.lua",
     "Svc/Group.lua", "Svc/Who.lua", "Svc/Chat.lua", "Svc/Answers.lua", "Svc/Mage.lua", "Svc/Ledger.lua", "Svc/Trade.lua", "Svc/Stats.lua",
     "Svc/Log.lua", "AH/Shop.lua", "Enchant/Apply.lua", "Enchant/Convert.lua",
     "UI/Recipes.lua", "UI/Orders.lua", "UI/TradeBar.lua", "UI/Popup.lua" }

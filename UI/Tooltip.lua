@@ -271,6 +271,32 @@ local function Material(out, id)
     if hidden > 0 then Put(out, "  " .. NS.T("e mais %d itens (%s)", hidden, Percent(share)), nil, "fraco") end
 end
 
+-- Qualquer item: quanto vale na AH (e a pilha inteira) e no vendedor.
+local function Market(out, id, context, isMat, info)
+    local count = 1
+    local entry = Num(context.bag) and Num(context.slot) and NS.Bags.Slot(context.bag, context.slot)
+        or Text(context.guid) and NS.Bags.Find(context.guid) or nil
+    if entry and entry.id == id then count = max(1, Num(entry.count) or 1) end
+    local function Total(price)
+        if count < 2 or not On("tipStack") then return "" end
+        return "  · " .. NS.T("%d por %s", count, NS.Money(price * count))
+    end
+    -- preso a alma (ou que prende ao pegar) nao vai pra AH
+    local bind = Num(info and info.bind)
+    if On("tipAh") and not isMat and bind ~= 1 and not (entry and entry.bound) then
+        local price, source, age = NS.Prices.Get(id)
+        if price and source ~= "vendedor" and source ~= "vendor" then
+            Put(out, NS.T("Preço na AH (est.)"), NS.Money(price) .. Total(price) .. " · " .. NS.Prices.SourceText(source, age), "valor")
+        elseif On("tipZero") then
+            Put(out, NS.T("Preço na AH (est.)"), NS.T("sem preço"), "fraco")
+        end
+    end
+    if On("tipVendor") then
+        local price = Num((NS.Prices.Vendor(id))) or Num(info and info.vendor)
+        if price and price > 0 then Put(out, NS.T("Vendedor paga"), NS.Money(price) .. Total(price), "fraco") end
+    end
+end
+
 -------------------------------------------------------------------------------
 -- As linhas
 -------------------------------------------------------------------------------
@@ -292,18 +318,20 @@ function Tooltip.Lines(link, context)
     if link == nil or NS.IsSecret(link) or not On("tip") or not Held() then return out end
     local id = NS.ItemIDFrom(link)
     if not id then return out end
+    if type(context) ~= "table" or NS.IsSecret(context) then context = {} end
     if NS.Mats.Is(id) then
         Material(out, id)
+        Market(out, id, context, true, NS.ItemInfo(id))
         return out
     end
     local info = NS.ItemInfo(link)
     if not info then return out, "carregando" end
+    if info.bind ~= 4 and info.classID ~= 12 then Market(out, id, context, false, info) end       -- 4 e classe 12: missao
     local can, reason = NS.DE.CanDisenchant(info)
     if not can then
         if reason == "jogo_recusa" then Put(out, NS.T("não pode ser desencantado"), nil, "fraco") end
         return out
     end
-    if type(context) ~= "table" or NS.IsSecret(context) then context = {} end
     local why, bought, bound = Piece(link, context)
     if bound then
         info = NS.Copy(info)            -- a tabela do Core e compartilhada
@@ -412,6 +440,7 @@ local function OnItem(tooltip, data)
     local old = showing[tooltip]
     local context = ContextOf(tooltip, data)
     showing[tooltip] = { link = link, context = context }
+    Tooltip.last = showing[tooltip]
     local done, why = Paint(tooltip, link, context)
     if not done and why == "carregando" and not (old and old.link == link) then Wait(tooltip, link) end
 end
@@ -421,7 +450,7 @@ local failed = false
 local function Handler(tooltip, data)
     local ok, err = pcall(OnItem, tooltip, data)
     if ok or failed then return end
-    failed = true
+    failed = tostring(err)
     NS.Safe(error, err, 0)
 end
 
@@ -441,6 +470,16 @@ function Tooltip.Install()
         local tooltip = _G[name]
         if type(tooltip) == "table" and not Forbidden(tooltip) and type(tooltip.HookScript) == "function" then
             pcall(tooltip.HookScript, tooltip, "OnTooltipCleared", Clear)
+            -- segunda porta, a mesma do Auctionator: addon de bolsa que monta a dica por
+            -- fora do processador ainda passa por aqui. Already() evita pintar duas vezes.
+            if name == "GameTooltip" and hooksecurefunc and type(tooltip.SetBagItem) == "function" then
+                pcall(hooksecurefunc, tooltip, "SetBagItem", function(self, bag, slot)
+                    local entry = NS.Bags.Slot(bag, slot)
+                    if not entry or not entry.link or painted[self] then return end
+                    Handler(self, { hyperlink = entry.link, guid = entry.guid })
+                    if painted[self] then self:Show() end
+                end)
+            end
             if not modern then pcall(tooltip.HookScript, tooltip, "OnTooltipSetItem", function(self) Handler(self) end) end
         end
     end
@@ -494,8 +533,22 @@ end
 
 NS.OnLogin(Tooltip.Install)
 
+-- "/enc tooltip": por que a dica nao mostrou nada no ultimo item.
+NS.Slash("tooltip", function()
+    NS.Print(On("tip") and "Tooltip ligado." or "Tooltip desligado em Opções > Desencantar.")
+    if failed then NS.Print("Erro no tooltip: %s", failed) end
+    local last = showing[GameTooltip] or Tooltip.last
+    if not last then NS.Print("O jogo ainda não me avisou de nenhum item. Passe o mouse num item e repita.") return end
+    local lines, why = Tooltip.Lines(last.link, last.context)
+    NS.Print("Último item: %s (%d linhas%s)", tostring(last.link), #lines, why and ", " .. why or "")
+end, "diz por que o tooltip não mostrou nada")
+
 NS.Locale.Add({
     ["Desencantar"] = "Disenchant",
+    ["Preço na AH (est.)"] = "AH price (est.)", ["Vendedor paga"] = "Vendor pays", ["%d por %s"] = "%d for %s",
+    ["Tooltip ligado."] = "Tooltip on.", ["Tooltip desligado em Opções > Desencantar."] = "Tooltip off in Options > Disenchant.",
+    ["Erro no tooltip: %s"] = "Tooltip error: %s", ["O jogo ainda não me avisou de nenhum item. Passe o mouse num item e repita."] = "The game has not told me about any item yet. Hover an item and try again.",
+    ["Último item: %s (%d linhas%s)"] = "Last item: %s (%d lines%s)", ["diz por que o tooltip não mostrou nada"] = "tells why the tooltip showed nothing",
     ["nível %d"] = "level %d",
     ["sem preço"] = "no price",
     ["%s a %s"] = "%s to %s",

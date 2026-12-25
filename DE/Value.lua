@@ -19,6 +19,7 @@ NS.Defaults("de", {
     tipTitle = true, tipIlvl = true, tipID = false,
     tipExpected = true, tipPrices = true, tipRange = false,
     tipValue = true, tipVerdict = true, tipReal = true, tipDist = false,
+    tipAh = true, tipStack = true, tipVendor = true,        -- preco na AH, da pilha e do vendedor, em qualquer item
     tipSources = true, tipMax = 5, tipZero = true,
 })
 

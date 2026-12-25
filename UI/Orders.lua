@@ -350,9 +350,9 @@ local function MakeCard(row)
 
     local function Key() return row.item and row.item.order and row.item.order.key end
     row.flow = Kit.Flow(row, 200, 5)
-    row.message = row.flow:Add(Kit.Button(row.flow, "Mensagem", nil, 22, function() Send(Key(), "recado", "Mensagem enviada") end))
+    row.message = row.flow:Add(Kit.Button(row.flow, "Mensagem", nil, 24, function() Send(Key(), "recado", "Mensagem enviada") end))
     row.message:SetTip("Manda uma mensagem para ele", "Com itens no pedido: o resumo e os materiais. Sem itens: a saudação.")
-    row.invite = row.flow:Add(Kit.Button(row.flow, "Convidar", nil, 22, function() Invite(Key()) end, nil, "primary"))
+    row.invite = row.flow:Add(Kit.Button(row.flow, "Convidar", nil, 24, function() Invite(Key()) end, nil, "primary"))
     row.invite:SetTip("Convida para o grupo", function()
         local o = row.item and row.item.order
         return o and o.notice ~= "" and o.notice or "Com a conferência de cidade ligada, vê antes onde ele está."
@@ -627,7 +627,7 @@ local function RefreshLeft()
     ui.forTarget:SetShown(target ~= nil)
     if target then ui.forTarget:SetLabel(NS.T("Para %s", Do("People", "First", target) or target)) end
     ui.add:GetParent():Layout()
-    ui.level:SetLabel(NS.T("Nível %d+", Num(Svc().minLevel) or 60))
+    ui.level:SetLabel(NS.T("Nv. %d+", Num(Svc().minLevel) or 60))
     ui.level:SetEnabled(Svc().cityCheck == true)
     for _, c in ipairs({ ui.auto, ui.city, ui.level }) do c:Refresh() end
     ui.city:SetLabel(Svc().cityCheck and not Do("City", "Mine") and "Escolha a cidade" or "Cidade")
@@ -855,7 +855,7 @@ end
 
 local function BuildTarget(mid)
     local Kit = NS.Kit
-    local skin = Kit.Button(mid, "Mirar", 66, 24)
+    local skin = Kit.Button(mid, "Mirar", 92, 24)
     skin:SetPoint("TOPRIGHT")
     skin:EnableMouse(false)
     local b = CreateFrame("Button", "EncantadorTargetButton", mid, "SecureActionButtonTemplate")
@@ -1140,7 +1140,7 @@ local function FitBand(o, all)
     local done, total = Do("Orders", "Progress", o)
     local count = (total or 0) > 0 and (done or 0) .. "/" .. total or ""
     local function Fits()
-        return NS.Kit.TextWidth(ui.orderBand.text) + ui.logLink:GetWidth() + (all and ui.addAll:GetWidth() + 10 or 0) <= w
+        return NS.Kit.TextWidth(ui.orderBand.text) + ui.logLink:GetWidth() + (all and ui.addAll:GetWidth() + 10 or 0) + 14 <= w
     end
     ui.addAll:SetShown(all)
     ui.orderBand.text:SetText(NS.T("Pedido") .. (count ~= "" and " " .. count or ""))
@@ -1149,6 +1149,7 @@ local function FitBand(o, all)
         if Fits() then break end
     end
     if not Fits() then ui.orderBand.text:SetText(count) end
+    if not Fits() then ui.orderBand.text:SetText("") end
     ui.logLink:SetHeight(max(18, LineH(12) + 3))
 end
 
@@ -1400,7 +1401,7 @@ NS.Locale.Add({
     ["Cidade"] = "City", ["Escolha a cidade"] = "Choose the city", ["Conferir a cidade antes de convidar"] = "Check the city before inviting",
     ["Escolha a cidade em Opções > Convites: sem ela não há o que conferir."] = "Choose the city in Options > Invites: without it there is nothing to check.",
     ["Confere se ele está em %s. Desliga o convite automático."] = "Checks that they are in %s. Turns automatic invites off.",
-    ["Nível"] = "Level", ["Nível %d+"] = "Level %d+", ["Nível mínimo para convidar"] = "Minimum level to invite",
+    ["Nível"] = "Level", ["Nv. %d+"] = "Lv. %d+", ["Nível mínimo para convidar"] = "Minimum level to invite",
     ["Só vale junto com a conferência de cidade. O número fica em Opções > Convites."] = "Only applies together with the city check. The number is in Options > Invites.",
     ["Para %s"] = "For %s", ["Marcar como feito"] = "Mark as done",
     ["Clique de novo para desmarcar. Conta os materiais como num encantamento de verdade."] = "Click again to undo. Counts the materials like a real enchant.",

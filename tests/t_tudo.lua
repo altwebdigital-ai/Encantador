@@ -64,6 +64,31 @@ T.fire("PLAYER_REGEN_DISABLED") T.combat = true T.advance(1)
 T.fire("BAG_UPDATE_DELAYED") T.advance(1) for _, p in ipairs(PAGES) do Main.Open(p) T.advance(0.2) end Main.Close() NS.UI.QueueWindow.Toggle()
 T.noErrors("em combate")
 T.combat = false T.fire("PLAYER_REGEN_ENABLED") T.advance(2) T.noErrors("depois do combate")
+-- faixa na janela de Encantamento do jogo
+do
+    local picked = 13898
+    ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame", UIParent)
+    ProfessionsFrame.CraftingPage = { SchematicForm = { GetRecipeInfo = function() return picked and { recipeID = picked } end } }
+    local isOpen, get = NS.Prof.IsOpen, NS.Prof.Get
+    NS.Prof.IsOpen = function() return true end
+    NS.Prof.Get = function(id) return id and { id = id, slot = id == 1 and "other" or "weapon", effect = "Fiery Weapon", reagents = { { id = 11177, count = 4 } } } or nil end
+    T.fire("TRADE_SKILL_SHOW") T.advance(1) T.noErrors("faixa")
+    local bar = NS.UI.ProfWindow.Frame() ok(bar and bar:IsShown(), "a faixa aparece com a janela")
+    bar.price.edit:SetText("4g") bar.price.edit._scripts.OnEditFocusLost(bar.price.edit) eq(NS.Answers.Price(13898), "4g", "preco pela faixa")
+    bar.shop:Click() T.noErrors("lista de compras pela faixa") eq(NS.Shop.Get(13898), 1, "materiais na lista") bar.order:Click() T.noErrors("sem cliente: so avisa") bar.fav:Click() eq(NS.Prof.IsFav(13898), true, "favorita")
+    picked = 1 T.advance(0.5) eq(bar.apply:IsEnabled(), false, "vara nao se aplica em item") eq(NS.Answers.Price(1), nil, "preco fica no de antes")
+    picked = T.SECRET T.advance(0.5) picked = nil T.advance(0.5) T.noErrors("nada escolhido")
+    NS.DB().apply.profBar = false NS.Emit("OPCAO", "apply", "profBar") ok(not bar:IsShown(), "opcao desliga") NS.DB().apply.profBar = true NS.Emit("OPCAO", "apply", "profBar")
+    ProfessionsFrame:Hide() NS.UI.ProfWindow.Refresh() ok(not bar:IsShown(), "some com a janela") NS.Prof.IsOpen, NS.Prof.Get = isOpen, get NS.Shop.Clear() NS.Answers.SetPrice(13898, "", true)
+end
+-- tooltip: preco em qualquer item, pilha, e a segunda porta (SetBagItem)
+do
+    T.item(2589, { name = "Linen Cloth", quality = 1, classID = 7, vendor = 13 }) T.put(0, 9, 2589, { count = 20 }) T.fire("BAG_UPDATE_DELAYED") T.advance(1)
+    NS.Prices.SetManual(2589, 500)
+    local all = {} for _, l in ipairs(NS.UI.Tooltip.Lines(T.items[2589].link, { bag = 0, slot = 9 })) do all[#all + 1] = l[1] .. "=" .. (l[2] or "") end
+    local text = table.concat(all, "\n") ok(text:find("Preço na AH", 1, true) and text:find("20 por", 1, true) and text:find("Vendedor paga", 1, true), "preco no item comum: " .. text)
+    NS.RunSlash("tooltip") T.noErrors("/enc tooltip")
+end
 -- comandos
 for _, c in ipairs({ "", "ajuda", "fila", "ah", "avisos", "erros", "layout", "nao-existe" }) do
     NS.RunSlash(c) T.advance(0.3) T.noErrors("/enc " .. c)

@@ -19,7 +19,7 @@ NS.UI.Main = Main
 
 NS.Defaults("ui", {
     opacity = 1, awayOn = false, away = 0.5, locked = false, esc = "fecha",
-    hideCombat = true,
+    hideCombat = true, moreOptions = {},
     page = "pedidos", colLeft = 230, colMid = 330, slotsFolded = false,
     sub = {}, closed = {}, saved = {}, scaleAuto = false,
 })
@@ -253,7 +253,7 @@ local function LayoutTop()
     local e = Estado()
     local auto, pause, gold = AutoText(), e.pause and "Retomar convites" or "Pausar convites", GoldText()
     local mode = head.mode
-    local modeW = TextWidth(MODE[Mode()]) + 34
+    local modeW = TextWidth(MODE[Mode()]) + 2 * NS.Kit.PlatePad(9999, 24) + 17
     local level = (win:GetWidth() or WIDTH) < NARROW and 1 or 0
     while true do
         Dress(head.gold, level >= 1 and "" or gold, "coin")
@@ -397,7 +397,7 @@ local function BuildHeader()
             Estado().mode = v
             NS.Emit("TRABALHO")
         end
-    end)
+    end, nil, "normal")
     head.mode:SetTip("Atendimento", function()
         local lines = { "Sempre: lê o chat e avisa os pedidos o tempo todo.", "Com a janela: só enquanto esta janela estiver aberta.",
             "Desligado: não lê, não convida e não responde." }
@@ -443,7 +443,7 @@ local function BuildHeader()
         else
             Main.Open("historico", "pagamentos")
         end
-    end, nil, "quiet")
+    end)
     head.gold:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     head.gold:SetPoint("RIGHT", row1, "RIGHT", 0, 0)
     head.gold:SetTip("Ouro dos clientes", GoldTip)

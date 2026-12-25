@@ -779,6 +779,13 @@ end
 -------------------------------------------------------------------------------
 -- Botoes
 -------------------------------------------------------------------------------
+-- Medida unica das placas: a ponta tem CAP da altura, e o desenho dela ocupa
+-- quatro quintos disso. Texto e icone comecam depois (PlatePad).
+local CAP, CAP_INK = 0.9, 0.86
+local function PlateCap(w, h) return max(4, min(floor(h * CAP), floor(w * 0.22))) end
+local function PlatePad(w, h) return ceil(PlateCap(w, h) * CAP_INK) end
+Kit.PlatePad = PlatePad
+
 -- Placa em 3 pecas: pontas fixas, meio estica. row 0 escura, 1 vinho.
 local function Plaque(b)
     local p = { b:CreateTexture(nil, "BACKGROUND"), b:CreateTexture(nil, "BACKGROUND"), b:CreateTexture(nil, "BACKGROUND") }
@@ -795,7 +802,7 @@ local function Plaque(b)
         Crop(self[3], 436, y, 76, 64, 512, 128)
     end
     function p:Shape(w, h)
-        local cap = max(4, min(floor(h * 1.05), floor(w * 0.22)))
+        local cap = PlateCap(w, h)
         p[1]:SetWidth(cap)
         p[3]:SetWidth(cap)
         return cap
@@ -867,7 +874,7 @@ function Kit.Button(parent, label, w, h, onClick, tip, kind)
         if bw < 4 or bh < 4 then return end
         CapFont(self)
         -- o enfeite das pontas nao e lugar de texto nem de icone
-        if plate then pad = max(6, floor(plate:Shape(bw, bh) * 0.62)) end
+        if plate then plate:Shape(bw, bh) pad = PlatePad(bw, bh) end
         local icon = self.icon and self.icon:IsShown() and self.icon:GetWidth() or 0
         local gap = icon > 0 and self.label:GetText() ~= nil and self.label:GetText() ~= "" and 5 or 0
         self.label:ClearAllPoints()
@@ -884,7 +891,7 @@ function Kit.Button(parent, label, w, h, onClick, tip, kind)
             if gap > 0 then
                 self.label:ClearAllPoints()
                 self.label:SetPoint("LEFT", x + icon + gap, 0)
-                self.label:SetWidth(max(1, text + 1))
+                self.label:SetWidth(max(1, text + 4))
             end
         else
             self.label:SetWidth(0)
@@ -903,7 +910,7 @@ function Kit.Button(parent, label, w, h, onClick, tip, kind)
         FullSize(self.label)
         local icon = self.icon and self.icon:IsShown() and self.icon:GetWidth() + 5 or 0
         local bh = self:GetHeight() or 0
-        local ends = quiet and 26 or 2 * floor((bh >= 4 and bh or h) * 1.05 * 0.62)
+        local ends = quiet and 26 or 2 * PlatePad(9999, bh >= 4 and bh or h) + 2
         return max(48, ceil(Natural(self.label)) + icon + max(26, ends))
     end
 
@@ -1042,7 +1049,7 @@ function Kit.Tabs(parent, defs, onSelect)
         if avail < 40 then return end
         local n = #f.order
         local base = max(TAB_FLOOR, floor(13 * FontScale() + 0.5))
-        local px, pad = base, 16
+        local px, pad = base, PlatePad(9999, H)
         local widths, total
         local function Measure()
             total = GAP * (n - 1)
@@ -1055,7 +1062,7 @@ function Kit.Tabs(parent, defs, onSelect)
             end
         end
         Measure()
-        while total > avail and pad > 9 do pad = pad - 1 Measure() end
+        while total > avail and pad > 16 do pad = pad - 1 Measure() end
         while total > avail and px > TAB_FLOOR do px = px - 1 Measure() end
         local k = 1
         if total > avail and n > 0 then
@@ -1073,6 +1080,8 @@ function Kit.Tabs(parent, defs, onSelect)
             b.label:SetWidth(max(1, w - 2 * pad - badge))
             b.label:ClearAllPoints()
             b.label:SetPoint("LEFT", pad, 0)
+            b.badge:ClearAllPoints()
+            b.badge:SetPoint("RIGHT", -pad, 0)        -- depois do nome, antes do enfeite
             x = x + w + GAP
         end
         f.usedWidth = max(0, x - GAP)
@@ -2202,8 +2211,9 @@ local function OpenPopup(owner, options, current, pick)
 end
 
 -- options: { { value=, label=, tip=, disabled=, header= }, ... } ou funcao.
-function Kit.Dropdown(parent, w, options, get, set, tip)
-    local b = Kit.Button(parent, "", w or 140, 24, nil, tip, "quiet")
+-- kind = "normal": com a placa dos botoes, pra ficar numa fila com eles
+function Kit.Dropdown(parent, w, options, get, set, tip, kind)
+    local b = Kit.Button(parent, "", w or 140, 24, nil, tip, kind or "quiet")
     b.isDropdown = true
     local arrow = b:CreateTexture(nil, "ARTWORK", nil, 2)
     arrow:SetSize(12, 12)
@@ -2211,16 +2221,19 @@ function Kit.Dropdown(parent, w, options, get, set, tip)
     -- o texto fica a esquerda e termina antes da seta
     local function Place()
         b.label:ClearAllPoints()
-        b.label:SetPoint("LEFT", 8, 0)
-        b.label:SetPoint("RIGHT", -23, 0)
+        local pad = kind and PlatePad(b:GetWidth() or 140, b:GetHeight() or 24) or 8
+        b.label:SetPoint("LEFT", pad, 0)
+        b.label:SetPoint("RIGHT", -pad - 15, 0)
         b.label:SetJustifyH("LEFT")
+        arrow:ClearAllPoints()
+        arrow:SetPoint("RIGHT", kind and -pad or -7, 0)
         Adjust(b.label)
     end
     b:HookScript("OnSizeChanged", NS.Wrap(Place))
     local skin = b.Skin
     function b:Skin()
         skin(self)
-        SetIcon(arrow, self.on and "up" or "down", self.on and "btnText" or "text")
+        SetIcon(arrow, self.on and "up" or "down", (self.on or kind) and "btnText" or "text")
     end
     local function Options()
         local o = options
@@ -2733,6 +2746,25 @@ function Kit.Flow(parent, w, gap)
         if Later(self, self) then return end
         local wide = self:GetWidth() or 0
         if wide < 10 then return end
+        if self.wasGrid and not self.grid then      -- saiu da grade: cada um volta a sua largura
+            for _, it in ipairs(self.items) do if it.Needs and it._auto then it:SetWidth(it:Needs()) end end
+        end
+        self.wasGrid = self.grid
+        if self.grid then                       -- todos da mesma largura, linhas cheias
+            local shown, need = {}, 1
+            for _, it in ipairs(self.items) do
+                if it:IsShown() then
+                    shown[#shown + 1] = it
+                    need = max(need, it.Needs and it:Needs() or it:GetWidth() or 0)
+                end
+            end
+            local cols = max(1, #shown)
+            while cols > 1 and (wide - gap * (cols - 1)) / cols < need * self.grid do cols = cols - 1 end
+            -- a ultima linha nunca com uma peca sozinha
+            if #shown > cols then cols = ceil(#shown / ceil(#shown / cols)) end
+            local each = floor((wide - gap * (cols - 1)) / cols)
+            for _, it in ipairs(shown) do it:SetWidth(each) end
+        end
         local x, y, line = 0, 0, 0
         for _, it in ipairs(self.items) do
             if it:IsShown() then
@@ -2745,6 +2777,8 @@ function Kit.Flow(parent, w, gap)
         end
         self:SetHeight(max(1, y + line))
     end
+    -- aperto = quanto o texto pode encolher antes de abrir outra linha (1 = nada)
+    function f:SetGrid(aperto) self.grid = aperto or 1 self:Layout() return self end
     function f:Add(widget)
         self.items[#self.items + 1] = widget
         self:Layout()

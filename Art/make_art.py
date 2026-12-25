@@ -189,3 +189,24 @@ NEW = [
 for i, (_, fn) in enumerate(NEW):
     icon(32 + i, fn)
 save(icons, "Icons")
+
+
+# Neon.tga: brilho em volta de um quadrado (branco; a cor vem do addon). O quadrado
+# ocupa o meio: 64 de 128. Linha viva na borda e halo que some para fora e para dentro.
+def neon():
+    import math
+    n, half, r = 128, 32.0, 6.0
+    im = Image.new("RGBA", (n, n), (255, 255, 255, 0))
+    px = im.load()
+    for y in range(n):
+        for x in range(n):
+            dx, dy = abs(x + 0.5 - n / 2) - (half - r), abs(y + 0.5 - n / 2) - (half - r)
+            d = math.hypot(max(dx, 0), max(dy, 0)) + min(max(dx, dy), 0) - r      # < 0 = dentro
+            line = math.exp(-(d / 2.2) ** 2)
+            halo = 0.75 * math.exp(-d / 8.5) if d > 0 else 0.45 * math.exp(d / 5.0)
+            edge = min(1.0, (min(x, y, n - 1 - x, n - 1 - y)) / 10.0)
+            px[x, y] = (255, 255, 255, int(255 * min(1, max(line, halo)) * edge))
+    save(im, "Neon")
+
+
+neon()

@@ -1,5 +1,18 @@
 # Encantador - Changelog
 
+## 0.1.1 (depois do primeiro teste no jogo)
+
+- Botões: texto e ícone sempre dentro da placa, uma medida só para todos;
+  filtros em grade, do mesmo tamanho; cabeçalho todo no mesmo estilo.
+- Tooltip em qualquer item: preço na AH, da pilha inteira e do vendedor. Novo
+  caminho para as dicas de addons de bolsa. `/enc tooltip` diz o que houve.
+- Faixa embaixo da janela de Encantamento do jogo: custo da receita clicada, o
+  seu preço, pôr no pedido, lista de compras, mandar materiais e desencantar.
+- Ícones dos encantamentos: a peça encantada num espaço como o da bolsa, com
+  neon na cor do efeito e um selo do efeito.
+- Opções: o essencial à vista e o ajuste fino em "Mais opções".
+- Preço próprio para cada encantamento em Mensagens > Comandos !.
+
 ## 0.1.0 (NÃO TESTADO NO JOGO)
 
 Primeira versão. Um add-on só para encantar e desencantar, no lugar de

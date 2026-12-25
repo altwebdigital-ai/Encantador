@@ -34,7 +34,7 @@ local FRESH = 0.5                   -- peca do quadro 7 que acabou de mudar
 NS.Defaults("apply", {
     source = "ambos", q1 = false, q2 = true, q3 = true, q4 = true, onlyMats = false,
     d1 = true, d2 = true, d3 = true, d4 = true, confirmReplace = true, confirmTrade = true,
-    autoConfirm = true, warnGrey = true, openWith = false, closeGame = true,
+    autoConfirm = true, warnGrey = true, openWith = false, closeGame = true, profBar = true,
 })
 -- ultima dificuldade lida por receita (o jogo so conta com a janela carregada)
 NS.Defaults("apply", { diff = {} }, true)

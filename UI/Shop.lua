@@ -383,7 +383,7 @@ function gear.build(pane)
             row.icon = Kit.ItemIcon(row, 20)
             row.icon.onClick = function(_, button) row:Click(button) end
             row:Place(row.icon, "name")
-            row.add = Kit.Button(row, "+ Lista", 62, 20, function() if row.item then ToList(row.item) end end, "Pôr na sua lista de compra")
+            row.add = Kit.Button(row, "+ Lista", 62, 20, function() if row.item then ToList(row.item) end end, "Pôr na sua lista de compra", "quiet")
             row:Place(row.add, "act")
             row.x = Kit.IconButton(row, "close", 18, "Tirar da lista", function()
                 if row.item then Do("Scan", "ListRemove", row.item.listKey or row.item.key) end

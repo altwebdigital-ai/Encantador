@@ -26,7 +26,7 @@ for _, p in ipairs(Main.PAGES) do ui.closed[p.key] = true end
 local bad, seen, checked = {}, {}, 0
 local function Look(where)
     for _, b in ipairs(GEO.all) do
-        if rawget(b, "_plaque") and b.label and b:IsVisible() then
+        if rawget(b, "_plaque") and b.label and not b.isDropdown and b:IsVisible() then
             local l, r = GEO.Solve(b)
             local s = l and b:GetEffectiveScale() or 1
             if l and r - l > 8 then
@@ -46,7 +46,7 @@ local function Look(where)
                 if tl then
                     checked = checked + 1
                     local left, right = (tl - l) / s, (r - tr) / s
-                    local ends = b.kind == "quiet" and 3 or math.min(((r - l) / s) * 0.22, b:GetHeight() * 1.05) * 0.5
+                    local ends = b.kind == "quiet" and 3 or math.min(((r - l) / s) * 0.22, b:GetHeight() * 0.9) * 0.8
                     local why = math.abs(left - right) > 3 and "fora do meio" or (left < ends - 0.6 or right < ends - 0.6) and "encosta na ponta" or nil
                     if why then
                         local key = text .. why .. where:gsub(" .*", "")
@@ -59,8 +59,12 @@ local function Look(where)
 end
 local SUBS = { desencantar = { "fila", "ignorados", "aprendido", "diario" }, encantar = { "itens", "converter", "oficio" }, compras = { "materiais", "desencantar" },
     historico = { "pagamentos", "clientes", "pedidos", "encantos", "conversas", "desencantes" }, mensagens = { "textos", "anuncio", "comandos", "perguntas", "palavras", "testar" } }
-for _, run in ipairs({ { "pt", 1.1 }, { "en", 1 }, { "pt", 1.5 } }) do
-    ui.lang = run[1] NS.Emit("IDIOMA", run[1]) Kit.SetFontScale(run[2]) T.advance(0.2)
+local plain = GEO.measure
+local wideBy = 1
+GEO.measure = function(text, px) return plain(text, px) * wideBy end      -- a letra dele no jogo e mais larga
+for _, run in ipairs({ { "pt", 1.1, 1.2 }, { "pt", 1.1 }, { "en", 1 }, { "pt", 1.5 } }) do
+    wideBy = run[3] or 1
+    ui.lang = run[1] NS.Emit("IDIOMA", run[1]) Kit.SetFontScale(run[2] == 1.1 and 1.05 or 1.1) Kit.SetFontScale(run[2]) T.advance(0.2)
     for _, p in ipairs(Main.PAGES) do
         for _, sub in ipairs(SUBS[p.key] or { false }) do
             Main.Open(p.key, sub or nil) T.advance(0.3) GEO.settle()

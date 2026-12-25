@@ -59,26 +59,6 @@ local SLOTS = { { "chest", "Peito" }, { "cloak", "Capa" }, { "bracer", "Braço" 
     { "weapon", "Arma" }, { "2h", "2 mãos" }, { "shield", "Escudo" }, { "neck", "Colar" }, { "offhand", "Mão sec." },
     { "ring", "Anel", true }, { "head", "Cabeça", true }, { "legs", "Pernas", true }, { "shoulder", "Ombros", true } }
 
-local ICONS = "Interface\\Icons\\"
-local SLOT_ICON = {
-    chest = "INV_Chest_Cloth_17", cloak = "INV_Misc_Cape_18", bracer = "INV_Bracer_07", gloves = "INV_Gauntlets_17",
-    boots = "INV_Boots_05", weapon = "INV_Sword_27", ["2h"] = "INV_Axe_09", shield = "INV_Shield_04",
-    neck = "INV_Jewelry_Necklace_07", offhand = "INV_Misc_Orb_01", ring = "INV_Jewelry_Ring_03",
-    head = "INV_Helmet_08", legs = "INV_Pants_08", shoulder = "INV_Shoulder_09", other = "INV_Misc_Rune_01",
-}
--- aro do icone pela familia do atributo
-local STAT_COLOR = {
-    strength = { 0.74, 0.26, 0.16 }, agility = { 0.36, 0.60, 0.18 }, stamina = { 0.84, 0.56, 0.14 },
-    intellect = { 0.22, 0.44, 0.82 }, spirit = { 0.36, 0.66, 0.70 }, mana = { 0.18, 0.34, 0.72 }, mp5 = { 0.18, 0.34, 0.72 },
-    health = { 0.72, 0.14, 0.16 }, ["all stats"] = { 0.90, 0.72, 0.24 }, ["spell power"] = { 0.56, 0.32, 0.76 },
-    healing = { 0.90, 0.82, 0.52 }, ["all resistance"] = { 0.52, 0.38, 0.66 },
-}
-local SCHOOL_COLOR = {
-    fire = { 0.86, 0.36, 0.10 }, frost = { 0.38, 0.68, 0.90 }, nature = { 0.30, 0.64, 0.26 },
-    shadow = { 0.44, 0.26, 0.60 }, arcane = { 0.70, 0.46, 0.82 }, holy = { 0.90, 0.82, 0.42 },
-}
-local OTHER_COLOR = { 0.46, 0.43, 0.38 }
-
 -------------------------------------------------------------------------------
 -- Ajudas
 -------------------------------------------------------------------------------
@@ -98,11 +78,6 @@ local function Mods()
         alt = IsAltKeyDown and IsAltKeyDown() or false }
 end
 
-local function StatColor(r)
-    local stat = Table(Table(r.stats)[1])
-    local word = type(stat.word) == "string" and stat.word or ""
-    return STAT_COLOR[word] or SCHOOL_COLOR[word:match("^%a+") or ""] or OTHER_COLOR
-end
 
 local function Warn(text)
     NS.Kit.Toast(NS.T(tostring(text or "não deu certo")), "warn")
@@ -203,6 +178,11 @@ local function PlacesMenu(owner, title, pick, noGuild)
         end
         NS.Kit.Menu(owner, rows)
     end)
+end
+
+-- para a faixa da janela de Encantamento
+function Recipes.PostMenu(owner, id)
+    PlacesMenu(owner, "Mandar materiais", function(where) PostTo(id, "mats", where) end)
 end
 
 local function BookMenu(col, owner)
@@ -347,7 +327,7 @@ NS.On("MODIFIER_STATE_CHANGED", function() if hot and hot.row:IsVisible() then S
 -------------------------------------------------------------------------------
 -- Linhas
 -------------------------------------------------------------------------------
-local PAD, TEXT_X = 6, 60       -- margem de cima; onde comeca o texto (estrela + icone)
+local PAD, TEXT_X = 8, 70       -- margem de cima; onde comeca o texto (estrela + icone)
 
 local function LineHeights()
     return NS.Kit.TextHeight("Ag", 13, 400), NS.Kit.TextHeight("Ag", 11, 400)
@@ -410,12 +390,9 @@ local function MakeRow(col, row)
     end)
     row.star:SetTip(function() return row.item and Do("Prof", "IsFav", row.item.id) and "Tirar das favoritas" or "Pôr nas favoritas" end,
         "As favoritas vêm primeiro e entram no anúncio.")
-    row.back = Kit.Fill(row, OTHER_COLOR, 1, "ARTWORK")
-    row.back:SetSize(28, 28)
-    row.back:SetPoint("TOPLEFT", 26, -PAD)
-    row.icon = row:CreateTexture(nil, "OVERLAY")
-    row.icon:SetPoint("TOPLEFT", row.back, "TOPLEFT", 2, -2)
-    row.icon:SetPoint("BOTTOMRIGHT", row.back, "BOTTOMRIGHT", -2, 2)
+    row.enchant = Kit.EnchantIcon(row, 28)
+    row.enchant:SetPoint("TOPLEFT", 30, -(PAD + 1))
+    row.icon = row.enchant.icon
     row.star:SetPoint("TOPLEFT", 5, -(PAD + 5))
     row.sub = Kit.Text(row, 11, "dim")
     row.uses = Kit.Text(row, 11, "dim", "RIGHT")
@@ -425,7 +402,7 @@ local function MakeRow(col, row)
     if col.mode ~= "encantar" then
         row.add = Kit.Button(row, "+", col.mode == "compras" and 64 or 36, 24, function()
             if row.item then Main(col, row.item.id, Mods()) end
-        end, nil, "primary")
+        end, nil, "quiet")
         row.add:SetTip(col.mode == "compras" and "Põe na lista de compras" or "Põe no pedido do cliente",
             col.mode == "compras" and "Shift: põe 5 de uma vez." or "Ctrl+clique na linha tira.")
         row:Place(row.add, "act", "RIGHT", 0, PAD + 2)
@@ -456,9 +433,7 @@ local function DrawRow(col, row, r)
         row.coin:SetPoint("LEFT", cells.name, "LEFT", min(cells.name:GetWidth() - 13, math.ceil(Kit.TextWidth(cells.name)) + 4), 0)
     end
     row.star:SetOn(Do("Prof", "IsFav", id) == true)
-    row.back:SetFill(StatColor(r), 1)
-    Kit.SetIcon(row.icon, ICONS .. (SLOT_ICON[r.slot or "other"] or SLOT_ICON.other))
-    row.icon:SetDesaturated(off)
+    row.enchant:SetEnchant(r, off)
 
     local usesW = col.list:ColumnWidth("cost")
     row.uses:ClearAllPoints()
@@ -591,27 +566,28 @@ local function BuildHead(col, head, stack)
     local Kit = NS.Kit
     local flow = WideFlow(stack, head)
     col.caption = flow:Add(Caption(flow, 14, 22))
-    col.update = flow:Add(Kit.Button(flow, "Atualizar", nil, 22, function() Do("Prof", "Update", true) end))
+    col.update = flow:Add(Kit.Button(flow, "Atualizar", nil, 24, function() Do("Prof", "Update", true) end))
     col.update:SetTip("Lê as suas receitas de novo", function()
         if NS.Char().prof.stale then return "Você aprendeu algo que ainda não li: clique para abrir Encantamento." end
         return "Abre a janela de Encantamento por um instante."
     end)
-    col.book = flow:Add(Kit.Button(flow, "Livro", nil, 22, function(self) BookMenu(col, self) end))
+    col.book = flow:Add(Kit.Button(flow, "Livro", nil, 24, function(self) BookMenu(col, self) end))
     col.book:SetTip("Manda o link do meu livro", "Escolha para quem: o cliente, a caixa de chat ou um canal.")
 end
 
 local function BuildSlots(col, head, stack)
     local Kit = NS.Kit
     local flow = WideFlow(stack, head, 6)
+    flow:SetGrid(1)
     col.slotFlow, col.slotChips = flow, {}
-    col.fold = flow:Add(Kit.Button(flow, "Peças", nil, 22, function()
+    col.fold = flow:Add(Kit.Button(flow, "Peças", nil, 24, function()
         UI().slotsFolded = not UI().slotsFolded
         col:Refresh()
     end, nil, "quiet"))
     col.fold:SetTip("Mostra ou esconde as peças")
     for i, s in ipairs(SLOTS) do
         local key = s[1]
-        local b = Kit.Button(flow, s[2], nil, 22, function()
+        local b = Kit.Button(flow, s[2], nil, 24, function()
             col:SetFilter({ slot = col.filter.slot ~= key and key or false, mode = col.filter.mode == "outras" and "todas" or nil })
         end, nil, "quiet")
         b:SetTip(function() return Do("Vocab", "SlotLabel", key) or key end, "Só as receitas desta peça. Clique de novo para tirar.")
@@ -622,11 +598,11 @@ end
 
 local function BuildModes(col, head, stack)
     local Kit = NS.Kit
-    local flow = WideFlow(stack, head, 6)
+    local flow = WideFlow(stack, head, 6):SetGrid(1)
     col.modeChips = {}
     for _, m in ipairs(MODES) do
         local key = m[1]
-        local b = Kit.Button(flow, m[2], nil, 22, function()
+        local b = Kit.Button(flow, m[2], nil, 24, function()
             col:SetFilter({ mode = key, slot = key == "outras" and false or nil })
         end, nil, "quiet")
         b:SetTip(key == "pedidas" and "O que o cliente escolhido pediu" or key == "outras" and "Bastões, óleos e o que não vai em peça"
@@ -770,7 +746,7 @@ function Recipes.Build(parent, opts)
     col.list = Kit.List(area, {
         columns = {
             { key = "name", flex = true, minWidth = 165, pad = TEXT_X - 8, top = PAD, size = 13 },
-            { key = "cost", width = 62, align = "RIGHT", top = PAD, size = 12, color = "dim" },
+            { key = "cost", width = 74, align = "RIGHT", top = PAD, size = 12, color = "dim" },
             col.mode ~= "encantar" and { key = "act", width = col.mode == "compras" and 64 or 36 } or nil,
         },
         empty = "",
@@ -819,7 +795,10 @@ local function FollowCustomer(col)
 end
 
 local function PaintChips(col, counts, total)
-    local f, folded = col.filter, UI().slotsFolded == true
+    -- coluna baixa: as pecas ficam fechadas e os filtros numa linha so, pra lista caber
+    local short = (col:GetHeight() or 999) < 340 * max(1, min(1.6, tonumber(UI().fontScale) or 1))
+    local f, folded = col.filter, short or UI().slotsFolded == true
+    col.modeChips.todas:GetParent().grid = not short and 1 or nil
     col.fold:SetIcon(folded and "down" or "up")
     for i, s in ipairs(SLOTS) do
         local chip, n = col.slotChips[i], counts[s[1]] or 0
