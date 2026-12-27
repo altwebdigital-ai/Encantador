@@ -14,7 +14,7 @@ NS.Chat = Chat
 NS.Defaults("svc", {
     chSay = true, chYell = true, chWhisper = true, chTrade = true, chGeneral = true,
     chLFG = true, chDefense = true, chServices = true, chWorld = false, chOther = false,
-    general = true, strict = "normal", alert = true, inInstance = false, hideCities = true,
+    general = true, strict = "normal", alert = true, tellMissing = true, inInstance = false, hideCities = true,
 })
 NS.Defaults("words", {
     trigger = {}, invite = {}, filter = {}, specific = {},
@@ -776,7 +776,34 @@ local function AlertLine(name, info)
     if #ids == 0 then return NS.T("%s procura um encantador", name) end
     local label = tostring(Call("Prof", "Label", ids[1]) or ids[1])
     if #ids > 1 then label = label .. " (+" .. (#ids - 1) .. ")" end
-    return NS.T("%s quer %s", name, label)
+    -- ids so traz receita aprendida; "maybe" ainda e duvida: nao afirma
+    local missing = #info.unlearned
+    if #info.ids == 0 then return NS.T("%s quer %s", name, label) end
+    if missing > 0 then
+        return NS.T("%s quer %s: você tem a receita, mas falta a de %s", name, label,
+            tostring(Call("Prof", "Label", info.unlearned[1]) or info.unlearned[1]) .. (missing > 1 and " (+" .. (missing - 1) .. ")" or ""))
+    end
+    return NS.T(#ids > 1 and "%s quer %s: você tem as receitas" or "%s quer %s: você tem a receita", name, label)
+end
+
+-- Pediram algo que eu nao sei fazer: uma linha so para mim, sem criar pedido.
+local told = {}                 -- [cliente .. receita] = relogio
+local function TellMissing(name, verdict)
+    local svc, read = NS.DB().svc, Table(verdict.read)
+    local ids = Table(read.unlearned)
+    if not (svc.alert and svc.tellMissing and Chat.Working()) or #ids == 0 then return end
+    if not (read.hasRequest or read.hasEnchant) then return end
+    local now, mark = NS.Clock(), (Key(name) or "") .. "\1" .. tostring(ids[1])
+    for k, at in pairs(told) do if now - at > 600 then told[k] = nil end end
+    if told[mark] and now - told[mark] < math.max(60, tonumber(svc.dedupe) or 60) then return end
+    told[mark] = now
+    local label = tostring(Call("Prof", "Label", ids[1]) or ids[1])
+    if #ids > 1 then label = label .. " (+" .. (#ids - 1) .. ")" end
+    if Call("Prof", "Count") == 0 then
+        NS.Print("%s quer %s. Abra a janela de Encantamento uma vez para eu saber quais receitas você tem.", name, label)
+    else
+        NS.Print("%s quer %s: você não tem a receita", name, label)
+    end
 end
 
 local function Announce(name, info)
@@ -853,6 +880,7 @@ function Chat.Process(text, author, source, extra)
         elseif public or medium == "whisper" then
             verdict = Chat.EvaluateLine(extra.lineID, text, author, source)
         end
+        if verdict and verdict.reason == "nao_aprendida" then TellMissing(author, verdict) end
         -- 5: o pedido ja nasce la dentro, com os encantamentos lidos
         if medium == "whisper" and not extra.relay then
             local known = Call("Orders", "Get", Key(author)) ~= nil
@@ -1005,6 +1033,12 @@ NS.Locale.Add({
     ["%s quer comida ou água"] = "%s wants food or water",
     ["%s procura um encantador"] = "%s is looking for an enchanter",
     ["%s quer %s"] = "%s wants %s",
+    ["%s quer %s: você tem a receita"] = "%s wants %s: you have the recipe",
+    ["%s quer %s: você tem as receitas"] = "%s wants %s: you have the recipes",
+    ["%s quer %s: você tem a receita, mas falta a de %s"] = "%s wants %s: you have the recipe, but not the one for %s",
+    ["%s quer %s: você não tem a receita"] = "%s wants %s: you do not have the recipe",
+    ["%s quer %s. Abra a janela de Encantamento uma vez para eu saber quais receitas você tem."] =
+        "%s wants %s. Open the Enchanting window once so I can learn which recipes you have.",
     ["repassado de outra camada: precisa do seu clique"] = "relayed from another layer: needs your click",
     ["Use: /enc atender sempre, janela ou desligado."] = "Use: /enc atender sempre, janela or desligado.",
     ["Atendimento: %s."] = "Service: %s.",

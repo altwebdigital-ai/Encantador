@@ -18,6 +18,10 @@ local News = {}
 NS.UI.News = News
 
 News.LIST = {
+    { v = "0.1.7", date = "27/12/2026", items = {
+        { kind = "novo", text = "Pediram um encantamento no chat? O aviso diz se você tem a receita ou não.", setting = "svc.alert" },
+        { kind = "novo", text = "/enc chat confere se os sussurros e a guilda estão aparecendo no seu chat." },
+    } },
     { v = "0.1.6", date = "27/12/2026", items = {
         { kind = "corrigido", text = "As mensagens automáticas dão a vez às suas e não travam mais sussurro nem guilda." },
     } },
@@ -629,6 +633,8 @@ NS.On("PLAYER_REGEN_ENABLED", function() if NS.loggedIn and not tried then NS.Af
 NS.Slash("novidades", function() News.Open() end, "mostra o que mudou em cada versão")
 
 NS.Locale.Add({
+    ["Pediram um encantamento no chat? O aviso diz se você tem a receita ou não."] = "Someone asked for an enchant in chat? The notice says whether you have the recipe.",
+    ["/enc chat confere se os sussurros e a guilda estão aparecendo no seu chat."] = "/enc chat checks whether whispers and guild chat are appearing in your chat.",
     ["As mensagens automáticas dão a vez às suas e não travam mais sussurro nem guilda."] = "Automatic messages give way to yours and no longer hold up whispers or guild chat.",
     ["O encantamento que você escolher na lista vai direto para o destaque do meio."] = "The enchant you pick in the list goes straight to the spotlight.",
     ["Troca num lugar só: o destaque do meio cuida de tudo e a barra ao lado não repete."] = "Trade in one place: the spotlight handles everything and the side bar no longer repeats it.",

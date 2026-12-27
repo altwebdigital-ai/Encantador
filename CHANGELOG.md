@@ -1,5 +1,13 @@
 # Encantador - Changelog
 
+## 0.1.7 (tenho a receita?)
+
+- Pedido no chat: a linha de aviso e o cartão na tela dizem se você tem a
+  receita. Se pedirem algo que você não tem, aparece uma linha só para você
+  (Opções > "Avisar pedido sem receita"); nada é respondido ao jogador.
+- `/enc chat`: conta os sussurros e as mensagens de guilda que chegaram e
+  quantos apareceram no chat, e lista os que não apareceram. Só lê, não guarda.
+
 ## 0.1.6 (o chat é do jogador)
 
 - Mensagens automáticas não disputam mais o limite de mensagens do jogo com o

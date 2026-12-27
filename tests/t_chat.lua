@@ -302,6 +302,25 @@ eq(popups, 1, "postagem repetida: um aviso so")
 eq(#T.printed, 1, "sem alerta repetido")
 eq(calls("Sound"), 1, "sem som repetido")
 
+-- tenho a receita ou nao
+ok(T.printed[1]:find("você tem as receitas", 1, true), "duas receitas")
+fresh()
+trade("lf crusader", "Bia") ok(T.printed[1]:find("Bia quer Arma - Crusader: você tem a receita", 1, true), "tem a receita")
+fresh()
+trade("lf crusader and mongoose", "Caio") ok(T.printed[1]:find("mas falta a de", 1, true), "tem uma, falta outra")
+fresh()
+trade("lf mongoose", "Duda") eq(#T.printed, 1, "sem receita avisa") ok(T.printed[1]:find("você não tem a receita", 1, true), "diz que nao tem")
+eq(calls("Request") + popups + calls("Invite") + calls("Send"), 0, "sem pedido, convite nem mensagem")
+trade("lf mongoose", "Duda") eq(#T.printed, 1, "nao repete")
+trade("mongoose is great", "Edu") eq(#T.printed, 1, "conversa nao avisa")
+trade("wts mongoose", "Fabi") eq(#T.printed, 1, "oferta nao avisa")
+NS.Prof.Count = function() return 0, 0 end
+trade("lf mongoose", "Gabi") ok(T.printed[2]:find("Abra a janela de Encantamento", 1, true), "lista ainda nao lida")
+NS.Prof.Count = nil
+NS.DB().svc.tellMissing = false
+trade("lf mongoose", "Hugo") eq(#T.printed, 2, "desligado")
+NS.DB().svc.tellMissing = true
+
 -- convite automatico: repetido nunca convida duas vezes
 fresh()
 autoYes = true

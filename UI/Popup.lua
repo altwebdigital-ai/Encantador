@@ -118,10 +118,20 @@ local function Wants(o)
     return NS.T("um encantador")
 end
 
+-- "tem a receita", so quando a leitura tem certeza do encantamento
+local function HasText(o)
+    local n = #Table(o.ids)
+    if n == 0 or o.service then return "" end
+    return NS.T(n > 1 and "Você tem as receitas" or "Você tem a receita")
+end
+
 local function RequestText(o)
     local wants, red = Wants(o)
     local warn = {}
     if red then warn[1] = red end
+    if #Table(o.ids) > 0 and #Table(o.unlearned) > 0 then
+        warn[#warn + 1] = NS.T("Você não tem a receita: %s", Names(o.unlearned, 3))
+    end
     local town = Do("City", "Elsewhere", o)
     if town then warn[#warn + 1] = NS.T("está em outra cidade: %s", Do("City", "Name", town) or town) end
     if Str(o.notice) and o.notice ~= warn[1] then
@@ -373,6 +383,7 @@ local function NewCard(i)
     c.kind:SetPoint("LEFT", c.who, "RIGHT", 7, 0)
     c.head = stack:Add(head)
     c.wants = stack:Add(Kit.Text(c.body, 13, "text"):Wrap(inner))
+    c.has = stack:Add(Kit.Text(c.body, 12, "green"):Wrap(inner))
     c.said = stack:Add(Kit.Text(c.body, 12, "dim"):Wrap(inner))
     c.warn = stack:Add(Kit.Text(c.body, 12, "red"):Wrap(inner))
 
@@ -420,6 +431,7 @@ local function Fill(c, it, from)
     local o = it.key and Do("Orders", "Get", it.key) or nil
     c.item = it
     local wants, said, warn, where = "", "", "", ""
+    local has = it.kind == "pedido" and HasText(o or {}) or ""
     local kind = NS.T(KIND_TEXT[it.kind] or "")
     if it.kind == "pedido" then
         wants, said, warn, where = RequestText(o or {})
@@ -438,7 +450,7 @@ local function Fill(c, it, from)
     c.kind:SetText(kind)
     c.kind:Fit(max(10, WIDTH - 24 - c.who:GetWidth() - 7 - 24))
     c.head:SetHeight(max(20, size + 4))
-    for _, p in ipairs({ { c.wants, wants }, { c.said, said }, { c.warn, warn } }) do
+    for _, p in ipairs({ { c.wants, wants }, { c.has, has }, { c.said, said }, { c.warn, warn } }) do
         p[1]:SetText(p[2])
         p[1]:SetShown(p[2] ~= "")
     end
@@ -611,6 +623,8 @@ NS.Slash("avisos", function() Popup.Toggle() end, "mostra ou esconde os avisos d
 NS.Locale.Add({
     ["não deu certo"] = "that did not work", ["talvez %s"] = "maybe %s", ["portal para %s"] = "portal to %s", ["um portal"] = "a portal",
     ["comida ou água"] = "food or water", ["você não aprendeu este encantamento"] = "you have not learned this enchant",
+    ["Você tem a receita"] = "You have the recipe", ["Você tem as receitas"] = "You have the recipes",
+    ["Você não tem a receita: %s"] = "You do not have the recipe: %s",
     ["algo para %s"] = "something for %s", ["não tenho encantamento para isso"] = "I have no enchant for that", ["um encantador"] = "an enchanter",
     ["está em outra cidade: %s"] = "is in another city: %s", ["em %s"] = "in %s", ["nível %d"] = "level %d",
     ["Nenhum pedido esperando."] = "No requests waiting.", ["Mensagem enviada"] = "Message sent", ["Convite enviado"] = "Invite sent",

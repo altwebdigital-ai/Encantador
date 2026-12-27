@@ -228,6 +228,7 @@ do  -- Pedidos ---------------------------------------------------------------
         { full = true, id = "palavras", quiet = true })
     S("A lista", "The list")
     O("check", "svc.alert", "Avisar cada pedido no chat", "Announce each request in chat", "Escreve uma linha só para você com o nome e o que ele quer.", "Writes a line only you see, with the name and what they want.")
+    O("check", "svc.tellMissing", "Avisar pedido sem receita", "Announce requests without the recipe", "Mostra no chat, só para você, quando pedem um encantamento que você não tem.", "Shows in chat, only to you, when someone asks for an enchant you do not have.")
     O("choice", "svc.sort", "Ordem dos clientes", "Customer order", "Como a lista da esquerda se organiza.", "How the list on the left is sorted.",
         { list = L({ { "novos", "Mais novos primeiro", "Newest first" }, { "nome", "Por nome", "By name" }, { "ultima_troca", "Última troca primeiro", "Latest trade first" } }) })
     O("slider", "svc.lifetime", "Tempo de um pedido na lista", "How long a request stays", "Pedido que você não atendeu some depois disto.", "A request you did not take disappears after this.", { min = 0, max = 60, step = 1, fmt = Minutes("não some") })
@@ -1815,7 +1816,7 @@ local EXTRA = {}
 for name in ([[
 ui.away ui.awayOn ui.scaleAuto ui.opacity ui.locked ui.hideCombat ui.clickSound cores news.auto
 svc.inInstance relay.on svc.chDefense svc.chServices svc.chWorld svc.chOther svc.general svc.hideCities words.genLearned words.genFav words.genUnlearned words.genCity words.genLinks
-svc.alert svc.lifetime svc.dedupe svc.keepHours svc.tradeTop svc.useTarget svc.autoAsked svc.jobFromTrade svc.popupNewest svc.popupWhisper hl.all hl.text hl.bar hl.alpha hl.block hl.icon people.useGlobal
+svc.alert svc.tellMissing svc.lifetime svc.dedupe svc.keepHours svc.tradeTop svc.useTarget svc.autoAsked svc.jobFromTrade svc.popupNewest svc.popupWhisper hl.all hl.text hl.bar hl.alpha hl.block hl.icon people.useGlobal
 svc.autoGeneral svc.skipCities svc.bypassMax svc.toRaid svc.inviteDelay svc.reinvite svc.trimRealm svc.accept svc.acceptOnly svc.msgDelay svc.welcomeManual svc.welcomeWhisper svc.welcomeHelp svc.orderOnJoin svc.delayOrder mark.float
 trade.spotOnlyAsked trade.count trade.whenOff trade.autoOrder trade.useMine trade.expense trade.announce apply.autoConfirm apply.closeGame apply.q1 apply.q2 apply.q3 apply.q4 apply.d1 apply.d2 apply.d3 apply.d4
 nod.chat fila.snooze fila.chat guard.maxIlvl guard.enchanted guard.onlyBound guard.margin guard.confirmValue learn.weight de.keepMats de.tipKey de.tipMax de.tipID de.tipIlvl de.tipTitle de.tipRange de.tipDist de.tipZero de.tipSources de.tipReal de.tipAll

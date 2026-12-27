@@ -2,7 +2,7 @@
 ## Title: Encantador
 ## Notes: Encantar e desencantar num addon so: pedidos do chat, ordens, troca, pagamentos, fila de desencantar com botao seguro e aba na casa de leiloes com itens baratos que rendem em material.
 ## Author: Azr
-## Version: 0.1.6
+## Version: 0.1.7
 ## DefaultState: enabled
 ## AllowLoadGameType: camelot
 ## SavedVariables: EncantadorDB
@@ -48,6 +48,7 @@ Svc\Mark.lua
 Svc\Menu.lua
 Svc\Highlight.lua
 Svc\Relay.lua
+Svc\ChatWatch.lua
 Enchant\Apply.lua
 Enchant\Convert.lua
 Enchant\Craft.lua

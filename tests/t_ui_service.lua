@@ -888,6 +888,9 @@ ask("Ivo Um", "lf ench stam bracer") tick() eq(Popup.Count(), 4, "repetido nao d
 eq(Popup.Count(), 0, "somem sozinhos") eq(Popup.IsShown(), false, "e a pilha some")
 -- mouse em cima segura
 ask("Ivo Um", "lf crusader") tick() cards = Popup.Cards() G.mouse = cards[1] T.advance(40) eq(Popup.Count(), 1, "com o mouse em cima fica") G.mouse = nil
+ok(cards[1].has:IsShown(), "diz que tem a receita") eq(cards[1].has._text, "Você tem as receitas", "texto da receita") layout(float, "com receita")
+do local o = NS.Orders.Get("ivo um") local was = o.unlearned o.unlearned = { o.ids[1] } Popup.Refresh() ok(tostring(cards[1].warn._text):find("Você não tem a receita", 1, true), "diz qual falta") layout(float, "falta receita")
+local ids = o.ids o.ids, o.unlearned = {}, {} Popup.Refresh() eq(cards[1].has:IsShown(), false, "sem encantamento certo nao afirma") o.ids, o.unlearned = ids, was Popup.Refresh() end
 forget() press(cards[1], "Mensagem") ok(called("Orders.Send", "ivo um", "recado"), "mensagem") press(cards[1], cards[1].who) ok(called("People.Whisper", "Ivo Um"), "nome sussurra")
 cards[1]:GetScript("OnMouseDown")(cards[1]) cards[1]:GetScript("OnMouseUp")(cards[1], "LeftButton") eq(lastOpen(2), "pedidos", "clique no corpo abre a pagina") eq(lastOpen(4), "ivo um", "nele")
 opened = {} cards[1]:GetScript("OnMouseDown")(cards[1]) cards[1]:GetScript("OnDragStart")(cards[1]) cards[1]:GetScript("OnMouseUp")(cards[1], "LeftButton") eq(#opened, 0, "arrastar nao abre")
