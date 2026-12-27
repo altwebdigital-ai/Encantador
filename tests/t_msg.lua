@@ -321,6 +321,20 @@ EncantadorDB.msg.text = "lixo" NS.dbTable = nil eq(M.Get("invite"):sub(1, 2), "H
 EncantadorDB.msg.text = { invite = 5, mats = {}, full = false } eq(M.Get("invite"):sub(1, 2), "Hi", "numero vira padrao") ok(#M.Preview("mats") > 0, "tabela vira padrao")
 EncantadorDB.msg = 7 NS.dbTable = nil ok(M.Send("closing", ana), "secao inteira errada")
 EncantadorDB.msg.gap = "x" NS.dbTable = nil ok(M.WhisperedRecently("Ana Maria"), "gap errado volta a 3")
+-- o jogador tem a vez: a automatica espera quem digitou e para quando o jogo reclama do ritmo
+do
+    ERR_CHAT_THROTTLED = "The number of messages that can be sent is limited, please wait to send another message."
+    reset() C_ChatInfo.SendChatMessage("oi guilda", "GUILD")
+    local n = #T.sent
+    ok(M.Send("greet", "Vera", nil, { auto = true }), "automatica entra na fila") eq(#T.sent, n, "nao disputa com a mensagem do jogador")
+    T.advance(2.1) eq(#T.sent, n + 1, "sai depois da vez dele") echo(last().text, "Vera")
+    reset() T.fire("CHAT_MSG_SYSTEM", ERR_CHAT_THROTTLED) n = #T.sent
+    M.Send("greet", "Wanda", nil, { auto = true }) T.advance(5) eq(#T.sent, n, "limite do jogo: automatica parada") T.advance(6) eq(#T.sent, n + 1, "volta depois")
+    echo(last().text, "Wanda")
+    reset() C_ChatInfo.SendChatMessage("oi", "WHISPER", nil, "Xuxa") ok(M.PlayerWhispered("Xuxa"), "sabe com quem o jogador falou")
+    ok(not M.PlayerWhispered("Yara"), "so com quem falou") T.advance(20) ok(not M.PlayerWhispered("Xuxa"), "esquece depois") reset()
+    M.Send("greet", "Zeca", nil, { auto = true }) ok(not M.PlayerWhispered("Zeca"), "mensagem do add-on nao conta como dele") echo(last().text, "Zeca")
+end
 -- sem os outros modulos
 NS.People, NS.Group, NS.Orders, NS.City, NS.Prof = nil, nil, nil, nil, nil
 reset() ok(M.Send("greet", ana), "sem modulos") eq(last().text:sub(1, 13), "Hi Ana Maria!", "nome mesmo assim")

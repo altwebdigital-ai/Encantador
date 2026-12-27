@@ -33,6 +33,9 @@ local TEXT_MAX = 1000               -- modelo salvo
 local QUEUE_MAX = 60
 local ECHO_WAIT = 2                 -- s esperando o eco da linha anterior
 local BURST, BURST_GAP, BURST_IDLE = 3, 0.35, 1.5
+-- O limite de mensagens do jogo e um so para tudo (sussurro, guilda, grupo): a
+-- automatica vai devagar e da a vez a quem digita, senao a mensagem do jogador e recusada.
+local AUTO_GAP, PLAYER_FIRST, THROTTLE_WAIT = 0.8, 2, 10
 local ITEM_WAIT = 2
 local LOCK_WAIT = 60
 local SENT_KEEP = 300
@@ -988,6 +991,31 @@ end
 
 local LOCKED = "o chat está bloqueado agora"
 
+local playerSent, throttled, playerTo = nil, nil, {}     -- hora da ultima mensagem digitada; pausa; [nome] = hora
+-- O jogador sussurrou para esta pessoa agora ha pouco? (os avisos do jogo sobre ela sao dele)
+function Msg.PlayerWhispered(name, seconds)
+    local at = Str(name) and playerTo[KeyOf(name)]
+    return at ~= nil and NS.Clock() - at <= (seconds or 10)
+end
+
+local function OnAnySend(_, kind, _, target)
+    if NS.sendingChat then return end
+    playerSent = NS.Clock()
+    if Str(kind) == "WHISPER" and Str(target) then playerTo[KeyOf(target)] = playerSent end
+end
+if type(hooksecurefunc) == "function" then
+    if C_ChatInfo and C_ChatInfo.SendChatMessage then
+        pcall(hooksecurefunc, C_ChatInfo, "SendChatMessage", NS.Wrap(OnAnySend))
+    elseif SendChatMessage then
+        pcall(hooksecurefunc, "SendChatMessage", NS.Wrap(OnAnySend))
+    end
+end
+
+-- Quanto a automatica ainda espera: o jogador acabou de falar, ou o jogo reclamou do ritmo.
+local function AutoHold(now)
+    return max(playerSent and playerSent + PLAYER_FIRST - now or 0, throttled and throttled + THROTTLE_WAIT - now or 0)
+end
+
 -- Chat bloqueado: a manual avisa e sai; a automatica espera ate 60 s.
 local function WaitLocked()
     local now, byHand, old = NS.Clock(), false, 0
@@ -1080,8 +1108,10 @@ function Pump()
             end
         else
             if now - lastSent >= BURST_IDLE then burst = 0 end
-            local left = BURST_GAP - (now - lastSent)
+            local left = (e.m.auto and AUTO_GAP or BURST_GAP) - (now - lastSent)
             if burst >= BURST and left > 0.001 then return PumpIn(left) end
+            local hold = e.m.auto and AutoHold(now) or 0
+            if hold > 0.001 then return PumpIn(hold) end
             table.remove(queue, 1)
             if SendLine(e) then
                 -- sem eco em 2 s, segue assim mesmo
@@ -1221,6 +1251,7 @@ function Msg.NotFoundName(line)
 end
 
 NS.On("CHAT_MSG_SYSTEM", function(_, line)
+    if Str(line) and line == Str(ERR_CHAT_THROTTLED) then throttled = NS.Clock() return end
     local name = Msg.NotFoundName(line)
     if not name then return end
     local key = KeyOf(name)

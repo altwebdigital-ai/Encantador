@@ -65,7 +65,9 @@ T.advance(40) local answer local function done(v) answer = v end
 eq(R.Reachable("Kim Lee", done), nil, "ainda nao sabe") eq(probes[1].target, "Kim Lee", "sondagem escondida") eq(probes[1].kind, "WHISPER", "sussurro de addon") eq(#T.sent, 0, "nada no chat") T.advance(1.6) eq(answer, true, "sem erro em 1,5 s: alcanca")
 eq(R.Reachable("Kim Lee"), true, "guardado") eq(#probes, 1, "sem sondar de novo") T.advance(301) eq(R.Reachable("Kim Lee"), nil, "5 min depois sonda") T.advance(2)
 answer = nil local second R.Reachable("Leo Paz", done) R.Reachable("Leo Paz", function(v) second = v end) local err = "No player named 'Leo Paz' is currently playing." T.fire("CHAT_MSG_SYSTEM", err)
-eq(answer, false, "nao encontrado") eq(second, false, "todos os que esperavam") eq(R.Reachable("Leo Paz"), false, "guardado") eq(filter(nil, "CHAT_MSG_SYSTEM", err), true, "a linha de erro some") eq(filter(nil, "CHAT_MSG_SYSTEM", "No player named 'Outro' is currently playing."), false, "a dos outros fica") eq(filter(nil, "CHAT_MSG_SYSTEM", T.SECRET), false, "secreto fica")
+eq(answer, false, "nao encontrado") eq(second, false, "todos os que esperavam") eq(R.Reachable("Leo Paz"), false, "guardado") eq(filter(nil, "CHAT_MSG_SYSTEM", err), true, "a linha de erro some")
+do local M, old = NS.Msg, nil if M then old = M.PlayerWhispered M.PlayerWhispered = function() return true end eq(filter(nil, "CHAT_MSG_SYSTEM", err), false, "sussurro do jogador: o aviso aparece") M.PlayerWhispered = old end end
+ eq(filter(nil, "CHAT_MSG_SYSTEM", "No player named 'Outro' is currently playing."), false, "a dos outros fica") eq(filter(nil, "CHAT_MSG_SYSTEM", T.SECRET), false, "secreto fica")
 got = {} wire(line("Leo Paz", "need mongoose")) eq(#got, 0, "fora de alcance: pula") T.advance(6) eq(filter(nil, "CHAT_MSG_SYSTEM", err), false, "so na hora da sondagem")
 R.Seen("Leo Paz", "hello") wire(line("Leo Paz", "need fiery please")) eq(#got, 1, "falou perto: alcanca de novo")
 R.Reachable("Mia") T.fire("CHAT_MSG_SYSTEM", "No player named 'Mia' is currently playing.") T.advance(1801) eq(R.Reachable("Mia"), nil, "30 min depois tenta") T.advance(2)

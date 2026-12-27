@@ -18,6 +18,9 @@ local News = {}
 NS.UI.News = News
 
 News.LIST = {
+    { v = "0.1.6", date = "27/12/2026", items = {
+        { kind = "corrigido", text = "As mensagens automáticas dão a vez às suas e não travam mais sussurro nem guilda." },
+    } },
     { v = "0.1.5", date = "25/12/2026", items = {
         { kind = "melhor", text = "Troca num lugar só: o destaque do meio cuida de tudo e a barra ao lado não repete." },
         { kind = "novo", text = "O encantamento que você escolher na lista vai direto para o destaque do meio." },
@@ -626,6 +629,7 @@ NS.On("PLAYER_REGEN_ENABLED", function() if NS.loggedIn and not tried then NS.Af
 NS.Slash("novidades", function() News.Open() end, "mostra o que mudou em cada versão")
 
 NS.Locale.Add({
+    ["As mensagens automáticas dão a vez às suas e não travam mais sussurro nem guilda."] = "Automatic messages give way to yours and no longer hold up whispers or guild chat.",
     ["O encantamento que você escolher na lista vai direto para o destaque do meio."] = "The enchant you pick in the list goes straight to the spotlight.",
     ["Troca num lugar só: o destaque do meio cuida de tudo e a barra ao lado não repete."] = "Trade in one place: the spotlight handles everything and the side bar no longer repeats it.",
     ["O botão Mais opções abre, e os preços digitados têm um x para apagar."] = "The More options button opens, and typed prices have an x to clear them.",

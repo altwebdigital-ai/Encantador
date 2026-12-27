@@ -131,7 +131,9 @@ local function HideOwnError(_, _, line)
     local name = Ask("Msg", "NotFoundName", line)
     if not name then return false end
     local t = hideUntil[KeyOf(name)]
-    return t ~= nil and NS.Clock() <= t
+    if t == nil or NS.Clock() > t then return false end
+    -- o jogador tambem sussurrou para ele: o aviso e dele e tem de aparecer
+    return not Ask("Msg", "PlayerWhispered", name)
 end
 
 local function InstallFilter()

@@ -1,5 +1,14 @@
 # Encantador - Changelog
 
+## 0.1.6 (o chat é do jogador)
+
+- Mensagens automáticas não disputam mais o limite de mensagens do jogo com o
+  que você digita (sussurro, guilda, grupo): saem mais devagar, esperam 2 s
+  depois de cada mensagem sua e param 10 s se o jogo reclamar do ritmo.
+- O aviso "jogador não encontrado" aparece sempre que o sussurro foi seu. Antes
+  podia ser escondido junto com o da checagem do addon.
+- O destaque de pedidos não encosta mais em sussurros, só no chat público.
+
 ## 0.1.5 (troca sem informação repetida)
 
 - Troca: com o destaque no meio da tela, a barra ao lado e o painel embaixo da

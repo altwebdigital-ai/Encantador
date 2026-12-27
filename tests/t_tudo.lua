@@ -21,6 +21,11 @@ if not IsInGroup then function IsInGroup() return false end end
 if not IsInRaid then function IsInRaid() return false end end
 if not IsInGuild then function IsInGuild() return false end end
 
+-- todo filtro de chat que o addon instala, por evento
+local chatFilters = {}
+function ChatFrame_AddMessageEventFilter(event, fn) chatFilters[event] = chatFilters[event] or {} table.insert(chatFilters[event], fn) end
+if ChatFrameUtil then ChatFrameUtil.AddMessageEventFilter = ChatFrame_AddMessageEventFilter end
+
 local PAGES = { "pedidos", "desencantar", "encantar", "compras", "historico", "mensagens", "opcoes" }
 local function Session(tag)
     -- fecha a sessao anterior: os quadros velhos nao ouvem mais
@@ -58,6 +63,21 @@ for _, s in ipairs({ T.SECRET, "wtb crusader pst", "|cffffffff|Hitem:1:|h[x]|h|r
     T.fire("CHAT_MSG_WHISPER", s, "Fulano Teste", "", "", "", "", 0, 0, "", 0, 2, "Player-1-0009") T.advance(1)
 end
 T.noErrors("chat")
+-- o addon nunca esconde nem altera conversa: sussurro, guilda, grupo passam inteiros; no chat publico nada some
+do
+    for _, event in ipairs({ "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_BN_WHISPER", "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER", "CHAT_MSG_PARTY", "CHAT_MSG_RAID" }) do
+        eq(chatFilters[event], nil, "nenhum filtro em " .. event)
+    end
+    ok(chatFilters.CHAT_MSG_CHANNEL, "o destaque esta instalado")
+    for event, list in pairs(chatFilters) do
+        for _, fn in ipairs(list) do
+            for _, text in ipairs({ "oi, tudo bem?", "wtb crusader pst", "lf enchanter +15 agi 2h", "", T.SECRET }) do
+                ok(fn(DEFAULT_CHAT_FRAME, event, text, "Fulano Teste", "", "2. Trade", "", "", 2, 2, "Trade", 0, 7, "Player-1-0009") ~= true, "nada some em " .. event)
+            end
+        end
+    end
+    T.noErrors("filtros de chat")
+end
 -- combate: nada protegido pode ser tocado
 Main.Open("desencantar") T.advance(0.3)
 T.fire("PLAYER_REGEN_DISABLED") T.combat = true T.advance(1)

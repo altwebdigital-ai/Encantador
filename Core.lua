@@ -9,7 +9,7 @@ local ADDON, NS = ...
 NS = NS or _G.EncantadorNS or {}
 _G.EncantadorNS = NS
 NS.ADDON = "Encantador"
-NS.VERSION = "0.1.5"
+NS.VERSION = "0.1.6"
 NS.SCHEMA = 1
 
 local type, pairs, ipairs, tostring, tonumber = type, pairs, ipairs, tostring, tonumber
@@ -518,7 +518,9 @@ function NS.SendChat(text, kind, target)
     if #text > 255 then text = text:sub(1, 255) end
     local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
     if not send then return false end
+    NS.sendingChat = true               -- o vigia de Svc/Msg.lua separa as nossas das do jogador
     local ok = pcall(send, text, kind, nil, target)
+    NS.sendingChat = false
     return ok
 end
 

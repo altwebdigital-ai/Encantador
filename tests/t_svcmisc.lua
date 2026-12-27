@@ -347,7 +347,7 @@ local function filter(text, author, same)
     local fn = G.filters.CHAT_MSG_CHANNEL[1]
     return fn(chat, "CHAT_MSG_CHANNEL", text, author or "Ana Maria", "", "Trade", "", "", 2, 1, "Trade", 0, id, "Player-1-X", 7)
 end
-ok(G.filters.CHAT_MSG_SAY and G.filters.CHAT_MSG_YELL and G.filters.CHAT_MSG_WHISPER, "quatro eventos")
+ok(G.filters.CHAT_MSG_SAY and G.filters.CHAT_MSG_YELL, "chat publico") ok(not G.filters.CHAT_MSG_WHISPER and not G.filters.CHAT_MSG_GUILD, "nao encosta em sussurro nem guilda")
 local res = { filter("lf crusader") }
 eq(res[1], false, "nunca esconde a linha")
 ok(res[2]:find("lf crusader", 1, true) and res[2]:find("RaidTargetingIcon_1:14", 1, true), "marcada")

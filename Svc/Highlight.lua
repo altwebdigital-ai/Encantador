@@ -27,7 +27,8 @@ local BLACK = 3
 -- textura transparente do jogo com um recorte so nosso: e por ela que a barra
 -- acha a linha marcada
 local MARKER = "|TInterface\\Common\\spacer:1:1:0:0:8:8:1:7:2:6|t"
-local EVENTS = { "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_CHANNEL", "CHAT_MSG_WHISPER" }
+-- so chat publico: sussurro, guilda e grupo passam sem o Encantador encostar
+local EVENTS = { "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_CHANNEL" }
 
 local barsFailed = false
 
