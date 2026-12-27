@@ -56,13 +56,19 @@ local P = { yes = 0, api = 0 }
 function StaticPopup_Visible(which) if P.which == which then return "StaticPopup1", P.frame end end
 P.frame = { button1 = { Click = function() P.yes = P.yes + 1 P.which = nil end } }
 function StaticPopup_Hide(which) if P.which == which then P.which = nil end end
-C_Item.ReplaceEnchant = function() P.api = P.api + 1 end
+local function answer(name) return function()
+    if P.refuse or not P.inEvent then P.bad = (P.bad or 0) + 1 T.fire("ADDON_ACTION_BLOCKED", "Encantador", name .. "()") return end
+    P.api = P.api + 1
+end end
+C_Item.ReplaceEnchant, C_Item.ReplaceTradeEnchant, C_Item.ReplaceTradeskillEnchant = answer("ReplaceEnchant"), answer("ReplaceTradeEnchant"), answer("ReplaceTradeskillEnchant")
 local rawShow = StaticPopup_Show
 function StaticPopup_Show(which, a, b) if which:find("REPLACE") then P.which = which else return rawShow(which, a, b) end end
 -- como no jogo: nosso aviso chega antes e a caixa aparece logo depois
 local function ask(which, old)
+    P.inEvent = true
     T.fire(which, old or "Crusader", "Fiery")
     StaticPopup_Show(which, old or "Crusader", "Fiery")
+    P.inEvent = false
 end
 
 local DUST, SHARD = 16204, 14344
@@ -237,13 +243,13 @@ A.Press() eq(#G.crafts, 0, "item do plano sumiu: para") A.Press() eq(G.crafts[1]
 local function enchanted() reset() T.bags[0][3].hyperlink = gear(501, 1900) bags() pick(FIERY, "axe") end
 enchanted() eq(A.Press(), false, "primeiro clique so pergunta") eq(state(), "substituir", "estado") ok(text("Substituir encantamento atual?"), "texto") eq(#G.crafts, 0, "nada lancado")
 T.advance(0.2) A.Press() eq(#G.crafts, 0, "clique duplo nao confirma") T.advance(0.5) eq(A.Press(), true, "segundo clique lanca") eq(#G.crafts, 1, "um")
-ask("REPLACE_ENCHANT", "Crusader") T.advance(0.1) eq(P.yes, 1, "responde sim uma vez") eq(P.api, 0, "sem chamar a API de novo")
-ask("REPLACE_ENCHANT") T.advance(0.1) eq(P.yes, 1, "segunda pergunta fica com o jogador")
+ask("REPLACE_ENCHANT", "Crusader") T.advance(0.1) eq(P.api, 1, "responde sim uma vez") eq(P.which, nil, "a caixa some") eq(P.bad, nil, "nunca fora do aviso")
+ask("REPLACE_ENCHANT") T.advance(0.1) eq(P.api, 1, "nao responde duas vezes")
 T.advance(10) enchanted() A.Press() ok(text("Substituir Crusader?"), "aprendeu o nome") T.advance(5.2) eq(state(), "pronta", "passou do prazo") A.Press() eq(#G.crafts, 0, "volta a perguntar")
 -- mudou a peca entre os dois cliques
 enchanted() A.Press() T.advance(1) T.bags[0][3].hyperlink = gear(501, 803) A.Press() eq(#G.crafts, 0, "outro encanto na peca: pergunta de novo")
 -- opcao desligada
-enchanted() db.confirmReplace = false eq(A.Press(), true, "sem pergunta") ask("REPLACE_ENCHANT") T.advance(0.1) eq(P.yes, 1, "responde") db.confirmReplace = true
+enchanted() db.confirmReplace = false eq(A.Press(), true, "sem pergunta") ask("REPLACE_ENCHANT") T.advance(0.1) eq(P.api, 1, "responde") db.confirmReplace = true
 -- autoConfirm desligado, tipo errado, velho, encanto que nao conheciamos, manual
 enchanted() A.Press() T.advance(1) A.Press() db.autoConfirm = false ask("REPLACE_ENCHANT") T.advance(0.1) eq(P.yes + P.api, 0, "opcao desligada") db.autoConfirm = true
 enchanted() A.Press() T.advance(1) A.Press() ask("TRADE_REPLACE_ENCHANT") T.advance(0.1) eq(P.yes + P.api, 0, "pergunta da troca nao e nossa")
@@ -252,8 +258,26 @@ reset() pick(CRUSADER, "axe") A.Press() ask("REPLACE_ENCHANT") T.advance(0.1) eq
 T.advance(10) eq(state(), "lancando", "espera a resposta dele") P.which = nil T.advance(1) g = start(CRUSADER) success(CRUSADER, g) T.advance(1.1) eq(#applied, 1, "respondeu e contou")
 reset() ask("REPLACE_ENCHANT") ask("TRADE_REPLACE_ENCHANT") ask("REPLACE_TRADESKILL_ENCHANT") T.advance(1) eq(P.yes + P.api, 0, "encanto manual: nunca")
 enchanted() A.Press() T.advance(1) A.Press() T.bags[0][3] = nil put(0, 3, 501, { guid = "outro", link = gear(501, 1900) }) ask("REPLACE_ENCHANT") T.advance(0.1) eq(P.yes + P.api, 0, "a peca do lugar e outra")
--- so o evento, sem caixa: API no quadro seguinte
-enchanted() A.Press() T.advance(1) A.Press() T.fire("REPLACE_ENCHANT", "Crusader", "Fiery") eq(P.api, 0, "espera a caixa") T.advance(0.1) eq(P.api, 1, "sem caixa: API")
+-- a pergunta da janela de Encantamento (a que o jogo usa ao reencantar)
+enchanted() A.Press() T.advance(1) A.Press() ask("REPLACE_TRADESKILL_ENCHANT") T.advance(0.1) eq(P.api, 1, "responde no aviso") eq(P.which, nil, "sem caixa na tela")
+-- dali em diante, a mesma receita na mesma peca: um clique por lancamento
+g = start(FIERY) success(FIERY, g) T.bags[0][3].hyperlink = gear(501, 803) bags() T.advance(1.1) eq(#applied, 1, "encantou")
+for i = 1, 3 do
+    local n = #G.crafts eq(A.Press(), true, "um clique so") eq(#G.crafts, n + 1, "lancou") ask("REPLACE_TRADESKILL_ENCHANT", "Fiery") T.advance(0.1)
+    eq(P.api, i + 1, "respondeu") g = start(FIERY) success(FIERY, g) T.advance(1.1) eq(#applied, i + 1, "contou")
+end
+eq(P.bad, nil, "nada bloqueado")
+-- outra peca com o encanto que esta receita faz: tambem nao pergunta; encanto diferente pergunta
+reset() T.bags[0][3].hyperlink = gear(501, 803) bags() pick(FIERY, "axe") eq(A.Press(), true, "mesmo encanto: direto")
+reset() T.bags[0][3].hyperlink = gear(501, 803) bags() pick(CRUSADER, "axe") eq(A.Press(), false, "perderia outro encanto: pergunta")
+-- mesma peca ja com o encanto e id ainda nao aprendido: pergunta so na primeira vez
+NS.Char().apply.made = {} reset() put(0, 3, 501, { guid = "novo", link = gear(501, 803) }) bags() pick(FIERY, "novo") eq(A.Press(), false, "primeira vez") T.advance(1) A.Press() g = start(FIERY) success(FIERY, g) T.advance(1.1) eq(A.Press(), true, "depois, direto")
+-- o jogo recusa a resposta: a caixa fica, a tela explica, e nunca mais tentamos nem perguntamos em dobro
+enchanted() P.bad, P.refuse = nil, true A.Press() T.advance(1) A.Press() ask("REPLACE_TRADESKILL_ENCHANT") T.advance(0.1)
+eq(P.bad, 1, "tentou uma vez") eq(P.which, "REPLACE_TRADESKILL_ENCHANT", "a caixa fica") eq(state(), "lancando", "espera") ok(text("confirme a pergunta do jogo"), "explica")
+T.advance(5) eq(state(), "lancando", "segue esperando o jogador") P.which = nil g = start(FIERY) success(FIERY, g) T.advance(1.1) eq(#applied, 1, "respondeu e contou")
+NS.Char().apply.made = {} enchanted() eq(A.Press(), true, "o jogo ja pergunta: nos nao") ask("REPLACE_TRADESKILL_ENCHANT") T.advance(0.1) eq(P.bad, 1, "nao tenta de novo") eq(P.which, "REPLACE_TRADESKILL_ENCHANT", "do jogador")
+P.refuse, P.bad, db.askBlocked = nil, nil, "" NS.Char().apply.made = {}
 T.fire("REPLACE_ENCHANT", T.SECRET, T.SECRET)
 
 -------------------------------------------------------------------------------
@@ -301,10 +325,10 @@ eq(A.OnTrade(CRUSADER), true, "segundo clique") eq(G.opens[1], 333, "abriu antes
 trade(gear(501, 1900)) eq(A.OnTrade(FIERY), false, "primeiro clique pergunta") eq(A.Armed().kind, "troca", "armado") ok(A.Armed().text:find("Substituir"), "texto") eq(#G.crafts, 0, "nada")
 T.advance(0.7) eq(A.OnTrade(CRUSADER), false, "outro encanto: pergunta de novo") T.advance(0.7) eq(A.OnTrade(CRUSADER), true, "confirmado")
 ask("REPLACE_ENCHANT") T.advance(0.1) eq(P.yes + P.api, 0, "pergunta de item proprio nao vale aqui") P.which = nil
-ask("TRADE_REPLACE_ENCHANT") T.advance(0.1) eq(P.yes, 1, "responde a da troca") shut()
+ask("TRADE_REPLACE_ENCHANT") T.advance(0.1) eq(P.api, 1, "responde a da troca") shut()
 trade(gear(501, 1900)) A.OnTrade(FIERY) T.advance(0.7) A.OnTrade(FIERY) W[7] = { link = gear(505, 1900), name = "Great Axe" } ask("TRADE_REPLACE_ENCHANT") T.advance(0.1) eq(P.yes + P.api, 0, "o cliente trocou a peca: nao confirma") shut()
 trade(gear(501)) A.OnTrade(FIERY) ask("TRADE_REPLACE_ENCHANT") T.advance(0.1) eq(P.yes + P.api, 0, "encanto que nao vimos: decide o jogador") shut()
-db.confirmTrade = false trade(gear(501, 1900)) eq(A.OnTrade(FIERY), true, "sem pergunta") ask("TRADE_REPLACE_ENCHANT") T.advance(0.1) eq(P.yes, 1, "responde") db.confirmTrade = true shut()
+db.confirmTrade = false trade(gear(501, 1900)) eq(A.OnTrade(FIERY), true, "sem pergunta") ask("TRADE_REPLACE_ENCHANT") T.advance(0.1) eq(P.api, 1, "responde") db.confirmTrade = true shut()
 -- encanto manual na peca do cliente
 trade(gear(501, 1900)) ask("TRADE_REPLACE_ENCHANT") T.advance(1) eq(P.yes + P.api, 0, "manual na troca: nunca") shut()
 -- item meu com a troca aberta

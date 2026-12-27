@@ -554,7 +554,8 @@ end
 
 local function PickRecipe(id)
     if not id then return end
-    if Do("Apply", "SelectRecipe", id) == false then P.Tell(false, "você não aprendeu este encantamento") end
+    if Do("Apply", "SelectRecipe", id) == false then return P.Tell(false, "você não aprendeu este encantamento") end
+    if NS.UI.ProfWindow then NS.Safe(NS.UI.ProfWindow.Choose, id) end      -- a janela do jogo acompanha
 end
 
 local function Shown()

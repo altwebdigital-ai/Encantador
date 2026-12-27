@@ -155,7 +155,62 @@ function ProfWindow.Refresh()
     ProfWindow.Place()
 end
 
+-- As duas janelas com a mesma receita. Clicou na do jogo: a pagina Encantar segue.
+-- Clicou na nossa: pedimos ao jogo que abra a receita (ele mesmo a marca; mexer na
+-- lista dele por aqui estragaria as caixas de confirmacao do jogo).
+local ASK_WAIT = 1.5
+local seen                          -- ultima receita vista na janela do jogo
+local wanted                        -- { id, at } pedida por nos
+local denied = false                -- o jogo bloqueou o pedido nesta sessao
+
+-- receita marcada na janela do jogo, so com ela aberta em Encantamento
+function ProfWindow.Current()
+    if not host or not host:IsShown() or Do("Prof", "IsOpen") ~= true then return nil end
+    return Picked()
+end
+
+local function Sync()
+    local now = ProfWindow.Current()
+    if not now then seen = nil return end
+    if now == seen then return end
+    local first = seen == nil
+    if Do("Apply", "Busy") then return end      -- no meio de um encanto: segue depois
+    seen = now
+    if wanted and NS.Clock() - wanted.at < ASK_WAIT then return end
+    if first and Do("Apply", "Selection") then return end        -- so abriu a janela: fica a escolha que ja havia
+    local r = Do("Prof", "Get", now)
+    if type(r) == "table" and r.slot ~= nil and r.slot ~= "other" then Do("Apply", "SelectRecipe", now) end
+end
+
+-- Dentro do clique do jogador (a funcao do jogo e protegida fora dele).
+function ProfWindow.Choose(id)
+    local api = C_TradeSkillUI
+    local now = ProfWindow.Current()
+    if not now or now == id or denied or NS.InCombat() then return false end
+    if type(api) ~= "table" or type(api.OpenRecipe) ~= "function" then return false end
+    wanted = { id = id, at = NS.Clock() }
+    if not pcall(api.OpenRecipe, id) or denied then return false end
+    -- neste cliente o pedido so vale quando a lista se refaz: repete a busca que ja esta la
+    if type(api.SetRecipeItemNameFilter) == "function" then
+        local list = host.CraftingPage and host.CraftingPage.RecipeList
+        local box = type(list) == "table" and list.SearchBox
+        local ok, text = false, nil
+        if type(box) == "table" and type(box.GetText) == "function" then ok, text = pcall(box.GetText, box) end
+        if not ok or NS.IsSecret(text) or type(text) ~= "string" then text = "" end
+        pcall(api.SetRecipeItemNameFilter, text)
+    end
+    return true
+end
+
+local function Denied(_, addon, func)
+    if NS.IsSecret(addon) or addon ~= "Encantador" or NS.IsSecret(func) or type(func) ~= "string" then return end
+    if func:find("OpenRecipe", 1, true) then denied = true end
+end
+NS.On("ADDON_ACTION_BLOCKED", Denied)
+NS.On("ADDON_ACTION_FORBIDDEN", Denied)
+
 local function Follow()
+    Sync()
     if bar and bar:IsShown() and Picked() ~= recipe then ProfWindow.Refresh() end
 end
 

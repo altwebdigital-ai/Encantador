@@ -1,5 +1,20 @@
 # Encantador - Changelog
 
+## 0.1.8 (menos cliques para reencantar)
+
+- Encantar o próprio item: repetir o mesmo encantamento na mesma peça não
+  pergunta mais "Substituir?". A pergunta fica para quando você perderia um
+  encantamento diferente.
+- O Encantador responde a pergunta "substituir o encantamento?" que o jogo faz
+  ao reencantar pela profissão. Se o jogo recusar a resposta, ele não insiste:
+  deixa a pergunta na tela (tecla Espaço confirma) e tira a dele, para nunca
+  haver duas.
+- A receita clicada na janela de Encantamento do jogo passa a ser a escolhida na
+  página Encantar, e a clicada na página abre na janela do jogo. Se o jogo não
+  deixar trocar a dele e o encanto não sair, a mensagem diz qual está lá.
+- Enquanto o jogo espera a sua resposta, a tela diz isso em vez de
+  "encantando...".
+
 ## 0.1.7 (tenho a receita?)
 
 - Pedido no chat: a linha de aviso e o cartão na tela dizem se você tem a

@@ -34,10 +34,10 @@ local FRESH = 0.5                   -- peca do quadro 7 que acabou de mudar
 NS.Defaults("apply", {
     source = "ambos", q1 = false, q2 = true, q3 = true, q4 = true, onlyMats = false,
     d1 = true, d2 = true, d3 = true, d4 = true, confirmReplace = true, confirmTrade = true,
-    autoConfirm = true, warnGrey = true, openWith = false, closeGame = true, profBar = true,
+    autoConfirm = true, askBlocked = "", warnGrey = true, openWith = false, closeGame = true, profBar = true,
 })
 -- ultima dificuldade lida por receita (o jogo so conta com a janela carregada)
-NS.Defaults("apply", { diff = {} }, true)
+NS.Defaults("apply", { diff = {}, made = {} }, true)   -- made: [receita] = id do encanto na peca
 
 local selID, selTarget              -- escolha da pagina
 local left = 1                      -- quantos lancamentos ainda faltam
@@ -51,6 +51,7 @@ local names = {}                    -- [id do encantamento na peca] = nome
 local button, face
 local needOpen = false              -- CraftEnchant recusou: abrir a janela no proximo clique
 local openedByUs = false
+local series                        -- ultimo item meu encantado: { id, target, enchant }
 
 -------------------------------------------------------------------------------
 -- Ajudantes
@@ -377,6 +378,10 @@ function Apply.SetRepeat(n)
     return left
 end
 
+function Apply.Busy()
+    return pending ~= nil
+end
+
 function Apply.Left()
     return left
 end
@@ -441,6 +446,34 @@ local function ArmText()
     return NS.T("Substituir %s?", armed.text)
 end
 
+-- O jogo tem uma pergunta propria. Se ele ja recusou a nossa resposta uma vez
+-- (nesta versao do jogo), a pergunta fica com o jogador e nao tentamos de novo.
+local function Build()
+    local ok, version, build = pcall(GetBuildInfo)
+    return ok and not NS.IsSecret(build) and tostring(build or version) or "?"
+end
+
+local function Blocked(which)
+    return DB().askBlocked:find(Build() .. ":" .. which .. ";", 1, true) ~= nil
+end
+
+local function SetBlocked(which)
+    if Blocked(which) then return end
+    local old = DB().askBlocked
+    local tag = Build() .. ":"
+    DB().askBlocked = (old:sub(1, #tag) == tag and old or "") .. tag .. which .. ";"
+end
+
+-- Item meu: precisa do nosso "Substituir?"? So quando se perde um encanto diferente
+-- e o jogo nao vai perguntar por conta dele.
+local function MustAsk(id, now)
+    if not DB().confirmReplace then return false end
+    local enchant = EnchantID(now.link)
+    if enchant and NS.Char().apply.made[id] == enchant then return false end        -- o mesmo de novo
+    if series and series.id == id and series.enchant == enchant and SamePiece(series.target, now) then return false end
+    return DB().autoConfirm and not Blocked("REPLACE_TRADESKILL_ENCHANT") and not Blocked("REPLACE_ENCHANT")
+end
+
 -- { kind = "proprio"|"troca", id, text } enquanto espera o segundo clique
 function Apply.Armed()
     if not armed or NS.Clock() - armed.at > ARM_MAX then return nil end
@@ -462,6 +495,10 @@ function Apply.Status()
         told = nil
     elseif pending then
         state, text, can = "lancando", NS.T("encantando..."), false
+        if pending.question and not pending.answered and not pending.started then
+            local key = Do("Nod", "Bound")
+            text = key and NS.T("confirme a pergunta do jogo (tecla Espaço)") or NS.T("confirme a pergunta do jogo")
+        end
         told = nil
     elseif not Craft() then
         state, text, can = "sem_api", NS.T("este cliente não deixa o addon encantar: use a janela de Encantamento"), false
@@ -560,7 +597,10 @@ local function WatchStart(p)
             WatchStart(p)
             return
         end
-        Drop(p, NS.T("o jogo não lançou o encantamento"))
+        local prof = NS.UI and NS.UI.ProfWindow
+        local there = prof and prof.Current and Ask(prof.Current)
+        Drop(p, there and there ~= p.id and NS.T("não lançou: na janela do jogo está %s, escolha a mesma lá", RecipeName(there))
+            or NS.T("o jogo não lançou o encantamento"))
     end)
 end
 
@@ -639,6 +679,11 @@ local function Settle(p)
     local trade = Do("Trade", "State")
     if type(trade) == "table" and trade.open and trade.key then
         Do("Orders", "Note", trade.key, { t = NS.Now(), k = "meuitem", id = p.id })
+    end
+    if now and not now.vellum then
+        local fresh = EnchantID(now.link)
+        series = { id = p.id, target = NS.Copy(now), enchant = fresh }
+        if fresh and fresh ~= EnchantID(p.link) then NS.Char().apply.made[p.id] = fresh end
     end
     -- a mesma peca em outro lugar do plano ou da escolha tambem mudou de link
     if now then
@@ -826,7 +871,7 @@ function Apply.Press()
     if busy then return Refuse(busy) end
 
     local current = not now.vellum and Apply.CurrentEnchant(now.link, now) or nil
-    if current and DB().confirmReplace
+    if current and MustAsk(id, now)
         and not Confirmed("proprio", id, (now.guid or "") .. now.link, current) then
         return false, "substituir"
     end
@@ -965,10 +1010,11 @@ local function StillSame(p)
     return now ~= nil and SamePiece(p.target, now) and now.link == p.link
 end
 
--- A pergunta da janela de Encantamento e protegida: codigo nao pode clicar nela
--- (o jogo acusa acao bloqueada). Ali vale a tecla do Nod.
+-- O jogo so aceita a resposta de um add-on DENTRO do aviso da pergunta (que chega
+-- no clique do jogador). Um quadro depois ele acusa acao bloqueada: por isso aqui
+-- nao ha segunda tentativa com espera.
 local function MayAnswer(p, which)
-    return which ~= "REPLACE_TRADESKILL_ENCHANT" and DB().autoConfirm and p ~= nil and not p.settling and not p.answered
+    return DB().autoConfirm and p ~= nil and not p.settling and not p.answered and not Blocked(which)
         and NS.Clock() - p.at < AUTO_MAX and QUESTION[which] == p.kind
         and p.current ~= nil and p.replace == true and StillSame(p)
 end
@@ -980,41 +1026,53 @@ local function PressYes(frame)
     return type(yes) == "table" and type(yes.Click) == "function" and pcall(yes.Click, yes)
 end
 
-local function ByAPI(which)
-    local c = C_Item or {}
-    local fn
-    if which == "TRADE_REPLACE_ENCHANT" then fn = c.ReplaceTradeEnchant or ReplaceTradeEnchant
-    elseif which == "REPLACE_TRADESKILL_ENCHANT" then return false
-    else fn = c.ReplaceEnchant or ReplaceEnchant end
-    if type(fn) ~= "function" or not pcall(fn) then return false end
+local ANSWER = {
+    REPLACE_ENCHANT = "ReplaceEnchant", TRADE_REPLACE_ENCHANT = "ReplaceTradeEnchant",
+    REPLACE_TRADESKILL_ENCHANT = "ReplaceTradeskillEnchant",
+}
+local answering                     -- { p, which, at } da ultima resposta nossa
+
+local function Refused(_, addon, func)
+    if NS.IsSecret(addon) or addon ~= "Encantador" or not answering then return end
+    func = Text(func)
+    if not func or not func:find("Replace", 1, true) or NS.Clock() - answering.at > 1 then return end
+    answering.refused = true
+    SetBlocked(answering.which)
+    answering.p.answered, answering.p.answeredAt = nil, nil
+end
+NS.On("ADDON_ACTION_BLOCKED", Refused)
+NS.On("ADDON_ACTION_FORBIDDEN", Refused)
+
+local function HidePopup(which)
     if type(StaticPopup_Hide) == "function" then pcall(StaticPopup_Hide, which) end
-    return true
 end
 
 local function OnQuestion(which, current)
     local p = pending
     if not p or p.settling or QUESTION[which] ~= p.kind then return end     -- pergunta de outro: do jogador
+    -- respondemos no aviso e a caixa so apareceu agora: ja nao serve
+    if p.answered == which then return HidePopup(which) end
     p.question = which
     -- aprende o nome do encantamento antigo pro texto do botao
     local old, name = EnchantID(p.link), Text(current)
     if old and name then names[old] = name end
-    if not MayAnswer(p, which) then return end
-    local frame = Popup(which)
-    if frame then
-        p.answered, p.answeredAt = true, NS.Clock()
-        if PressYes(frame) then return end
-        p.answered = nil
+    if MayAnswer(p, which) then
+        local try = { p = p, which = which, at = NS.Clock() }
+        answering = try
+        p.answered, p.answeredAt = which, try.at
+        local fn = (C_Item and C_Item[ANSWER[which]]) or _G[ANSWER[which]]
+        local done
+        if type(fn) == "function" then
+            done = pcall(fn)
+            if done and not try.refused then HidePopup(which) end
+        else
+            local frame = Popup(which)
+            done = frame and PressYes(frame)
+        end
+        if not done or try.refused then p.answered, p.answeredAt = nil, nil end
     end
-    -- a caixa ainda nao esta na tela (o jogo a mostra depois deste aviso) ou nao
-    -- aceitou o clique: tenta uma vez mais no quadro seguinte
-    if p.retry then return end
-    p.retry = true
-    NS.After(0, function()
-        if pending ~= p or not MayAnswer(p, which) then return end
-        local again = Popup(which)
-        p.answered, p.answeredAt = true, NS.Clock()
-        if not (again and PressYes(again)) and not ByAPI(which) then p.answered = nil end
-    end)
+    -- a pergunta ficou com o jogador: a tela diz o que falta
+    if not p.answered then NS.After(0.05, function() if pending == p then Changed(p.kind) end end) end
 end
 
 -- O Encantador lancou o encanto desta pergunta? Entao quem responde e este arquivo.
@@ -1081,6 +1139,8 @@ NS.Locale.Add({
     ["não dá para encantar em combate"] = "you cannot enchant in combat",
     ["encantando..."] = "enchanting...",
     ["Encantando..."] = "Enchanting...",
+    ["confirme a pergunta do jogo (tecla Espaço)"] = "confirm the game's question (Space key)",
+    ["confirme a pergunta do jogo"] = "confirm the game's question",
     ["Encantar"] = "Enchant",
     ["este cliente não deixa o addon encantar: use a janela de Encantamento"] =
         "this client does not let the add-on enchant: use the Enchanting window",
@@ -1089,6 +1149,7 @@ NS.Locale.Add({
     ["pronto para encantar"] = "ready to enchant",
     ["não sobe mais a perícia"] = "no more skill-ups",
     ["o jogo não lançou o encantamento"] = "the game did not cast the enchant",
+    ["não lançou: na janela do jogo está %s, escolha a mesma lá"] = "not cast: the game's window has %s, pick the same one there",
     ["encantado"] = "enchanted",
     ["encantado (confira o item: a mudança ainda não apareceu)"] =
         "enchanted (check the item: the change has not shown up yet)",

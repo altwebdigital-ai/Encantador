@@ -96,6 +96,23 @@ do
     local bar = NS.UI.ProfWindow.Frame() ok(bar and bar:IsShown(), "a faixa aparece com a janela")
     bar.price.edit:SetText("4g") bar.price.edit._scripts.OnEditFocusLost(bar.price.edit) eq(NS.Answers.Price(13898), "4g", "preco pela faixa")
     bar.shop:Click() T.noErrors("lista de compras pela faixa") eq(NS.Shop.Get(13898), 1, "materiais na lista") bar.order:Click() T.noErrors("sem cliente: so avisa") bar.fav:Click() eq(NS.Prof.IsFav(13898), true, "favorita")
+    -- as duas janelas com a mesma receita
+    do
+        local A, api, asked, filters = NS.Apply, C_TradeSkillUI, {}, 0
+        local learned = NS.Prof.Learned NS.Prof.Learned = function() return true end
+        C_TradeSkillUI = setmetatable({ OpenRecipe = function(id) asked[#asked + 1] = id end, SetRecipeItemNameFilter = function(t) eq(t, "gloves", "mesma busca") filters = filters + 1 picked = asked[#asked] end }, { __index = api })
+        ProfessionsFrame.CraftingPage.RecipeList = { SearchBox = { GetText = function() return "gloves" end } }
+        picked = 20034 T.advance(0.5) eq((A.Selection()), 20034, "clicou na janela do jogo: a pagina segue")
+        A.SelectRecipe(13898) eq(NS.UI.ProfWindow.Choose(13898), true, "clicou na nossa: pede ao jogo") eq(asked[1], 13898, "a certa") eq(filters, 1, "refaz a lista") T.advance(2) eq((A.Selection()), 13898, "fica a nossa")
+        eq(NS.UI.ProfWindow.Choose(13898), false, "ja e a mesma: nao pede")
+        local old = A.Busy A.Busy = function() return true end picked = 20034 T.advance(1) eq((A.Selection()), 13898, "no meio do encanto nao troca") A.Busy = old T.advance(0.5) eq((A.Selection()), 20034, "troca depois")
+        picked = 1 T.advance(0.5) eq((A.Selection()), 20034, "vara nao entra na pagina de itens")
+        T.combat = true eq(NS.UI.ProfWindow.Choose(13898), false, "em combate nao") T.combat = false
+        ProfessionsFrame:Hide() T.advance(0.5) picked = 13898 ProfessionsFrame:Show() T.advance(0.5) eq((A.Selection()), 20034, "so abrir a janela nao troca a escolha")
+        C_TradeSkillUI.OpenRecipe = function(id) asked[#asked + 1] = id T.fire("ADDON_ACTION_BLOCKED", "Encantador", "OpenRecipe()") end
+        local n = #asked eq(NS.UI.ProfWindow.Choose(20034), false, "bloqueado") NS.UI.ProfWindow.Choose(20034) eq(#asked, n + 1, "nao insiste")
+        T.noErrors("escolha nas duas janelas") A.SelectRecipe(nil) C_TradeSkillUI, NS.Prof.Learned = api, learned picked = 13898 T.advance(2)
+    end
     picked = 1 T.advance(0.5) eq(bar.apply:IsEnabled(), false, "vara nao se aplica em item") eq(NS.Answers.Price(1), nil, "preco fica no de antes")
     picked = T.SECRET T.advance(0.5) picked = nil T.advance(0.5) T.noErrors("nada escolhido")
     NS.DB().apply.profBar = false NS.Emit("OPCAO", "apply", "profBar") ok(not bar:IsShown(), "opcao desliga") NS.DB().apply.profBar = true NS.Emit("OPCAO", "apply", "profBar")
